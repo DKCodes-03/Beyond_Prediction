@@ -469,6 +469,10 @@ def evaluate_task87_checkpoints(
                                 "status": status,
                                 "predicted_answer_ids": [],
                                 "answer_scores": [],
+                                "candidate_answer_ids": list(candidates),
+                                "retrieved_fact_ids": [
+                                    fact["fact_id"] for fact in retrieved["facts"]
+                                ],
                                 "failure_reason": (
                                     "oracle retrieval returned no answer candidates"
                                     if not candidates
@@ -531,6 +535,10 @@ def evaluate_task87_checkpoints(
                             "model_variant": model_variant,
                             "status": "ok",
                             "predicted_answer_ids": predicted,
+                            "candidate_answer_ids": list(candidates),
+                            "retrieved_fact_ids": [
+                                fact["fact_id"] for fact in retrieved["facts"]
+                            ],
                             "answer_scores": [
                                 {"answer_id": answer_id, "score": float(score)}
                                 for answer_id, score in zip(candidates, scores, strict=True)

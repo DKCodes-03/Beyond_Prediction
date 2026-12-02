@@ -20,6 +20,8 @@ _OUTPUT_FIELDS = frozenset(
         "status",
         "predicted_answer_ids",
         "answer_scores",
+        "candidate_answer_ids",
+        "retrieved_fact_ids",
         "failure_reason",
         "latent_states",
     }
@@ -138,6 +140,29 @@ def _normalize_predictions(
                 record.get("answer_scores"), index
             ),
         }
+        if "candidate_answer_ids" in record:
+            output["candidate_answer_ids"] = list(
+                normalize_answer_ids(
+                    record.get("candidate_answer_ids"),
+                    field=f"prediction record {index} candidate_answer_ids",
+                    allow_empty=True,
+                )
+            )
+        if "retrieved_fact_ids" in record:
+            fact_ids = record.get("retrieved_fact_ids")
+            if not isinstance(fact_ids, (list, tuple)):
+                raise ValueError(
+                    f"prediction record {index} retrieved_fact_ids must be a list"
+                )
+            output["retrieved_fact_ids"] = sorted(
+                {
+                    canonical_id(
+                        fact_id,
+                        f"prediction record {index} retrieved_fact_ids",
+                    )
+                    for fact_id in fact_ids
+                }
+            )
         if status != "ok":
             failure_reason = record.get("failure_reason")
             if not isinstance(failure_reason, str) or not failure_reason.strip():
