@@ -1,0 +1,4 @@
+[
+  {"subject_id":"northport","relation_id":"met","object_id":"riverdale","timestamp":"2024-06-12","source_id":"synthetic:training-event:1"},
+  {"subject_id":"riverdale","relation_id":"visited","object_id":"cedar","timestamp":"2024-06-13","source_id":"synthetic:training-event:2"}
+]

@@ -1,0 +1,37 @@
+[
+  {
+    "qa_id": "exact_cutoff",
+    "question": "Who did Northport contact by June 8, 2024?",
+    "seed_entity_ids": ["northport"], "relation_sequence": ["contacted"],
+    "temporal_constraint": {"operator": "on_or_before", "cutoff_date": "2024-06-08"},
+    "accepted_answer_ids": ["water"], "provenance": {"source": "manual_task98_fixture"}
+  },
+  {
+    "qa_id": "partial_meeting_list",
+    "question": "Who had Northport met by June 12, 2024?",
+    "seed_entity_ids": ["northport"], "relation_sequence": ["met"],
+    "temporal_constraint": {"operator": "on_or_before", "cutoff_date": "2024-06-12"},
+    "accepted_answer_ids": ["oak", "riverdale"], "provenance": {"source": "manual_task98_fixture"}
+  },
+  {
+    "qa_id": "two_hop_path_loss",
+    "question": "Who was visited by anyone Northport had met by June 12, 2024?",
+    "seed_entity_ids": ["northport"], "relation_sequence": ["met", "visited"],
+    "temporal_constraint": {"operator": "on_or_before", "cutoff_date": "2024-06-12"},
+    "accepted_answer_ids": ["hill"], "provenance": {"source": "manual_task98_fixture"}
+  },
+  {
+    "qa_id": "missing_seed",
+    "question": "Who had Cedar cooperated with by June 12, 2024?",
+    "seed_entity_ids": ["cedar"], "relation_sequence": ["cooperated_with"],
+    "temporal_constraint": {"operator": "on_or_before", "cutoff_date": "2024-06-12"},
+    "accepted_answer_ids": ["elm"], "provenance": {"source": "manual_task98_fixture"}
+  },
+  {
+    "qa_id": "premature_contact",
+    "question": "Who had Northport contacted by June 12, 2024?",
+    "seed_entity_ids": ["northport"], "relation_sequence": ["contacted"],
+    "temporal_constraint": {"operator": "on_or_before", "cutoff_date": "2024-06-12"},
+    "accepted_answer_ids": ["water"], "provenance": {"source": "manual_task98_fixture"}
+  }
+]

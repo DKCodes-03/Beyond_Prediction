@@ -123,7 +123,7 @@ class SELRAnswerModel(nn.Module):
         )
         return answer_logits, token_logits
 
-    def _reason(self, inputs: Mapping[str, Tensor]) -> tuple[Tensor, Tensor]:
+    def _latent_inputs(self, inputs: Mapping[str, Tensor]) -> tuple[Tensor, Tensor]:
         if self.bottleneck is not None:
             latent_states, latent_mask = self.bottleneck(
                 inputs["encoder_memory"], inputs["encoder_memory_mask"]
@@ -142,7 +142,10 @@ class SELRAnswerModel(nn.Module):
                 dtype=torch.bool,
                 device=memory.device,
             )
-        return self.reasoner(latent_states, latent_mask)
+        return latent_states, latent_mask
+
+    def _reason(self, inputs: Mapping[str, Tensor]) -> tuple[Tensor, Tensor]:
+        return self.reasoner(*self._latent_inputs(inputs))
 
     def model_metadata(self) -> dict[str, Any]:
         """Return the architecture metadata required to validate checkpoints."""

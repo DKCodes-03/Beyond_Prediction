@@ -1,0 +1,7 @@
+[
+  {"qa_id":"met","question":"Who had Northport met by June 12?","seed_entity_ids":["northport"],"relation_sequence":["met"],"temporal_constraint":{"operator":"on_or_before","cutoff_date":"2024-06-12"},"accepted_answer_ids":["riverdale"]},
+  {"qa_id":"visited","question":"Who had Riverdale visited by June 13?","seed_entity_ids":["riverdale"],"relation_sequence":["visited"],"temporal_constraint":{"operator":"on_or_before","cutoff_date":"2024-06-13"},"accepted_answer_ids":["cedar"]},
+  {"qa_id":"contacted","question":"Who had Cedar contacted by June 14?","seed_entity_ids":["cedar"],"relation_sequence":["contacted"],"temporal_constraint":{"operator":"on_or_before","cutoff_date":"2024-06-14"},"accepted_answer_ids":["elm"]},
+  {"qa_id":"cooperation","question":"Who had Elm cooperated with by June 15?","seed_entity_ids":["elm"],"relation_sequence":["cooperated_with"],"temporal_constraint":{"operator":"on_or_before","cutoff_date":"2024-06-15"},"accepted_answer_ids":["harbor"]},
+  {"qa_id":"two_hop","question":"Who had a council that Northport met visited by June 13?","seed_entity_ids":["northport"],"relation_sequence":["met","visited"],"temporal_constraint":{"operator":"on_or_before","cutoff_date":"2024-06-13"},"accepted_answer_ids":["cedar"]}
+]

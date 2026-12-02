@@ -6,6 +6,21 @@ import torch
 from src.selr.explanation_decoder import ExplanationDecoder
 
 
+def test_attention_matches_forward_logits_and_excludes_padding():
+    decoder = ExplanationDecoder(latent_dim=3, vocab_size=8, max_decode_steps=2).eval()
+    states = torch.tensor([[[1.0, 0.2, -0.3], [0.1, -0.5, 1.0], [8.0, 8.0, 8.0]]])
+    mask = torch.tensor([[True, True, False]])
+    tokens = torch.tensor([[1, 3]])
+
+    with torch.inference_mode():
+        logits, attention = decoder.forward_with_attention(states, mask, tokens)
+        expected = decoder(states, mask, tokens)
+    torch.testing.assert_close(logits, expected, rtol=0, atol=0)
+    assert attention.shape == (1, 2, 3)
+    torch.testing.assert_close(attention.sum(dim=-1), torch.ones((1, 2)))
+    torch.testing.assert_close(attention[..., 2], torch.zeros((1, 2)), rtol=0, atol=0)
+
+
 def test_explanation_decoder_conditions_on_latents_and_backpropagates():
     torch.manual_seed(41)
     decoder = ExplanationDecoder(

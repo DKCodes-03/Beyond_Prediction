@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "sources": [{"path": "bulletin.md"}, {"path": "contact_log.csv"}],
+  "entity_catalog": {
+    "northport": ["Northport Council", "NPC"],
+    "riverdale": ["Riverdale Council"],
+    "water": ["Water Commission"],
+    "harbor": ["Harbor Authority"]
+  },
+  "stop_after": "graph",
+  "on_failure": "continue",
+  "allow_generated_entities": false
+}

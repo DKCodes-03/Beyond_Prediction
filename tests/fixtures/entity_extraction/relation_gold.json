@@ -1,0 +1,17 @@
+[
+  {"path": "events.txt", "relations": [["line:2", "met"], ["line:3", "visited"]]},
+  {"path": "events.json", "relations": [["record:1", "met"]]},
+  {"path": "events.csv", "relations": [["record:1", "contacted"]]},
+  {
+    "path": "bulletin.md",
+    "relations": [
+      ["paragraph:1/sentence:1", "met"],
+      ["paragraph:1/sentence:2", "contacted"],
+      ["paragraph:2/sentence:1", "visited"]
+    ]
+  },
+  {
+    "path": "relation_events.json",
+    "relations": [["record:1", "met"], ["record:2", "cooperated_with"]]
+  }
+]

@@ -1,0 +1,39 @@
+[
+  {
+    "path": "events.txt",
+    "mentions": [
+      ["line:2", "subject", "Northport Council"],
+      ["line:2", "object", "Riverdale Council"],
+      ["line:3", "subject", "Lake County"],
+      ["line:3", "object", "Southport Council"]
+    ]
+  },
+  {
+    "path": "events.json",
+    "mentions": [
+      ["record:1", "subject", "Harbor District"],
+      ["record:1", "object", "Cedar County"],
+      ["record:2", "subject", "13"],
+      ["record:2", "object", "Milford Board"]
+    ]
+  },
+  {
+    "path": "events.csv",
+    "mentions": [
+      ["record:1", "subject", "Port Authority, North District"],
+      ["record:1", "object", "Water Commission"],
+      ["record:2", "subject", "City Council"]
+    ]
+  },
+  {
+    "path": "bulletin.md",
+    "mentions": [
+      ["paragraph:1/sentence:1", "subject", "Northport Council"],
+      ["paragraph:1/sentence:1", "object", "Riverdale Council"],
+      ["paragraph:1/sentence:2", "subject", "Lake County"],
+      ["paragraph:1/sentence:2", "object", "Milford Board"],
+      ["paragraph:2/sentence:1", "subject", "Harbour Council"],
+      ["paragraph:2/sentence:1", "object", "Cedar County"]
+    ]
+  }
+]

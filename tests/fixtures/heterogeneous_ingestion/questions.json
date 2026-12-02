@@ -1,0 +1,16 @@
+[
+  {
+    "qa_id": "at_cutoff",
+    "question": "Which county was visited by a council that Northport had met by June 13, 2024?",
+    "seed_entity_ids": ["northport"],
+    "relation_sequence": ["met", "visited"],
+    "temporal_constraint": {"operator": "on_or_before", "cutoff_date": "2024-06-13"}
+  },
+  {
+    "qa_id": "before_cutoff",
+    "question": "Which county was visited by a council that Northport had met by June 12, 2024?",
+    "seed_entity_ids": ["northport"],
+    "relation_sequence": ["met", "visited"],
+    "temporal_constraint": {"operator": "on_or_before", "cutoff_date": "2024-06-12"}
+  }
+]

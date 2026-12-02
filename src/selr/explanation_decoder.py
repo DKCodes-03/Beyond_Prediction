@@ -71,6 +71,30 @@ class ExplanationDecoder(nn.Module):
         decoder_input_ids: Tensor,
     ) -> Tensor:
         """Return next-token logits for teacher-forced decoder input IDs."""
+        logits, _ = self._teacher_forced(latent_states, latent_mask, decoder_input_ids)
+        return logits
+
+    def forward_with_attention(
+        self,
+        latent_states: Tensor,
+        latent_mask: Tensor,
+        decoder_input_ids: Tensor,
+    ) -> tuple[Tensor, Tensor]:
+        """Return next-token logits and per-token weights over latent states."""
+        logits, weights = self._teacher_forced(
+            latent_states, latent_mask, decoder_input_ids, capture_attention=True
+        )
+        assert weights is not None
+        return logits, weights
+
+    def _teacher_forced(
+        self,
+        latent_states: Tensor,
+        latent_mask: Tensor,
+        decoder_input_ids: Tensor,
+        *,
+        capture_attention: bool = False,
+    ) -> tuple[Tensor, Tensor | None]:
         batch_size, keys, values = self._project_latent_memory(
             latent_states, latent_mask
         )
@@ -104,13 +128,16 @@ class ExplanationDecoder(nn.Module):
         )
         hidden = torch.tanh(self.initial_state_projection(latent_mean))
         outputs: list[Tensor] = []
+        attention: list[Tensor] = []
         for step in range(input_steps):
-            hidden, logits = self._decode_step(
+            hidden, logits, weights = self._decode_step(
                 decoder_input_ids[:, step], hidden, keys, values, latent_mask
             )
             outputs.append(logits)
+            if capture_attention:
+                attention.append(weights)
 
-        return torch.stack(outputs, dim=1)
+        return torch.stack(outputs, dim=1), torch.stack(attention, dim=1) if attention else None
 
     @torch.no_grad()
     def generate(
@@ -144,7 +171,7 @@ class ExplanationDecoder(nn.Module):
         output_ids = [current_ids]
 
         for _ in range(self.max_decode_steps):
-            hidden, logits = self._decode_step(
+            hidden, logits, _ = self._decode_step(
                 current_ids, hidden, keys, values, latent_mask
             )
             logits[:, self.pad_token_id] = torch.finfo(logits.dtype).min
@@ -202,21 +229,22 @@ class ExplanationDecoder(nn.Module):
         keys: Tensor,
         values: Tensor,
         latent_mask: Tensor,
-    ) -> tuple[Tensor, Tensor]:
+    ) -> tuple[Tensor, Tensor, Tensor]:
         scores = torch.matmul(keys, hidden.unsqueeze(-1)).squeeze(-1) / math.sqrt(
             self.latent_dim
         )
         scores = scores.masked_fill(
             ~latent_mask, torch.finfo(scores.dtype).min
         )
-        context = torch.matmul(torch.softmax(scores, dim=-1).unsqueeze(1), values)
+        weights = torch.softmax(scores, dim=-1)
+        context = torch.matmul(weights.unsqueeze(1), values)
         context = context.squeeze(1)
         decoder_input = torch.cat((self.token_embedding(token_ids), context), dim=-1)
         hidden = self.decoder_cell(decoder_input, hidden)
         logits = self.output_projection(hidden)
         if not torch.isfinite(logits).all():
             raise FloatingPointError("explanation decoder produced non-finite logits")
-        return hidden, logits
+        return hidden, logits, weights
 
     def _validate_special_token_id(self, token_id: int, name: str) -> None:
         if (
