@@ -84,6 +84,11 @@ def test_prepare_qa_finds_all_temporal_answers_and_tracks_witnesses():
         "f_sm",
     ]
     assert at_jan_3["supporting_path_fact_ids"] == ["f_sm", "f_mx"]
+    assert at_jan_3["seed_entity_label"] == "Seed"
+    assert at_jan_3["relation_labels"] == {
+        "r1": "first",
+        "r2": "second",
+    }
     assert "split" not in at_jan_3
 
 

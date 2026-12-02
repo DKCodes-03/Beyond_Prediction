@@ -26,6 +26,7 @@ def retrieval_cache_key(
     *,
     settings: Mapping[str, Any] | None = None,
     example_id: str | None = None,
+    retrieval_mode: str | None = None,
 ) -> str:
     """Return a stable digest isolating a retrieval result's inputs.
 
@@ -42,7 +43,11 @@ def retrieval_cache_key(
     query = _validate_query(qa_record)
     if "split" in qa_record and qa_record["split"] != split:
         raise ValueError("split must match qa_record split")
-    resolved_settings = _validate_settings(settings, len(query["relation_sequence"]))
+    resolved_settings = _validate_settings(
+        settings,
+        len(query["relation_sequence"]),
+        retrieval_mode=retrieval_mode,
+    )
     normalized_example_id = canonical_id(
         query["qa_id"] if example_id is None else example_id, "example_id"
     )

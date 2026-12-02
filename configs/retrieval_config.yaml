@@ -2,6 +2,7 @@
 schema_version: 1
 
 strategy: relation_constrained_bfs
+retrieval_mode: constrained
 max_hops: 2
 max_nodes: 128
 max_edges: 256

@@ -236,6 +236,9 @@ __marimo__/
 /outputs/**
 !/outputs/**/
 !/outputs/**/.gitkeep
+/outputs/presentations/
+!/outputs/experiments/task67_benchmark_freeze/v1/benchmark_freeze.json
+!/outputs/experiments/task67_benchmark_freeze/v1/benchmark_freeze.sha256
 
 # Planning and project documentation
 /tasks.md

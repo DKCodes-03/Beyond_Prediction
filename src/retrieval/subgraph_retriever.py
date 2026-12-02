@@ -13,6 +13,7 @@ _DEFAULT_SETTINGS = {
     "max_hops": 2,
     "max_nodes": 128,
     "max_edges": 256,
+    "retrieval_mode": "constrained",
 }
 
 
@@ -23,6 +24,7 @@ def retrieve_subgraph(
     graph_id: str,
     settings: Mapping[str, Any] | None = None,
     example_id: str | None = None,
+    retrieval_mode: str | None = None,
 ) -> dict[str, Any]:
     """Retrieve a bounded subgraph for a directed, relation-constrained QA query.
 
@@ -34,9 +36,39 @@ def retrieve_subgraph(
     """
     query = _validate_query(qa_record)
     graph_identifier = canonical_id(graph_id, "graph_id")
-    resolved_settings = _validate_settings(settings, len(query["relation_sequence"]))
+    resolved_settings = _validate_settings(
+        settings,
+        len(query["relation_sequence"]),
+        retrieval_mode=retrieval_mode,
+    )
+    oracle_mode = resolved_settings["retrieval_mode"] == "oracle"
     max_nodes = resolved_settings["max_nodes"]
     max_edges = resolved_settings["max_edges"]
+
+    if oracle_mode:
+        gold_fact_ids: set[str] = set()
+        path_values = qa_record.get("supporting_path_fact_ids")
+        if isinstance(path_values, (list, tuple)):
+            gold_fact_ids.update(
+                str(value).strip() for value in path_values if str(value).strip()
+            )
+        provenance = qa_record.get("provenance")
+        if isinstance(provenance, Mapping):
+            supporting_values = provenance.get("supporting_fact_ids")
+            if isinstance(supporting_values, (list, tuple)):
+                gold_fact_ids.update(
+                    str(value).strip()
+                    for value in supporting_values
+                    if str(value).strip()
+                )
+        accepted_values = qa_record.get("accepted_answer_ids")
+        if not gold_fact_ids:
+            raise ValueError(
+                "oracle retrieval requires supporting_path_fact_ids or "
+                "provenance.supporting_fact_ids"
+            )
+        if not isinstance(accepted_values, (list, tuple)) or not accepted_values:
+            raise ValueError("oracle retrieval requires accepted_answer_ids")
 
     present_seeds = tuple(
         entity_id
@@ -48,7 +80,7 @@ def retrieve_subgraph(
         for entity_id in query["seed_entity_ids"]
         if entity_id not in graph.entity_ids
     )
-    if len(present_seeds) > max_nodes:
+    if not oracle_mode and len(present_seeds) > max_nodes:
         raise ValueError(
             "max_nodes must be at least the number of seed entities present in the graph"
         )
@@ -91,6 +123,49 @@ def retrieve_subgraph(
         selected_facts.values(),
         key=lambda fact: (fact["timestamp"], fact["fact_id"]),
     )
+
+    missing_gold_support_facts: list[str] = []
+    if oracle_mode:
+        for fact_id in sorted(gold_fact_ids):
+            fact = graph.get_fact(fact_id)
+            if fact is None:
+                missing_gold_support_facts.append(fact_id)
+                continue
+            valid_gold_fact = filter_facts_by_temporal_constraint(
+                (fact,), query["temporal_constraint"]
+            )
+            if valid_gold_fact:
+                selected_facts[fact_id] = dict(fact)
+            else:
+                missing_gold_support_facts.append(fact_id)
+
+        ordered_facts = sorted(
+            selected_facts.values(),
+            key=lambda fact: (fact["timestamp"], fact["fact_id"]),
+        )
+
+        answer_values = qa_record.get("accepted_answer_ids")
+        if isinstance(answer_values, (list, tuple)):
+            candidate_answer_ids.update(
+                canonical_id(value, "accepted_answer_id")
+                for value in answer_values
+            )
+
+    ordered_candidate_ids = (
+        sorted(candidate_answer_ids)
+        if not oracle_mode
+        else sorted(
+            candidate_answer_ids,
+            key=lambda candidate_id: (
+                candidate_id not in {
+                    canonical_id(value, "accepted_answer_id")
+                    for value in qa_record["accepted_answer_ids"]
+                },
+                candidate_id,
+            ),
+        )
+    )
+
     entity_ids = sorted(
         {
             entity_id
@@ -98,6 +173,11 @@ def retrieve_subgraph(
             for entity_id in (fact["subject_id"], fact["object_id"])
         }
         | set(present_seeds)
+        | (
+            set(candidate_answer_ids)
+            if oracle_mode
+            else set()
+        )
     )
     return {
         "example_id": canonical_id(
@@ -112,7 +192,7 @@ def retrieve_subgraph(
         },
         "facts": ordered_facts,
         "entity_id_map": {entity_id: entity_id for entity_id in entity_ids},
-        "candidate_answer_ids": sorted(candidate_answer_ids),
+        "candidate_answer_ids": ordered_candidate_ids,
         "retrieval_settings": resolved_settings,
         "retrieval_status": (
             "ok"
@@ -122,7 +202,20 @@ def retrieve_subgraph(
             else "empty_result"
         ),
         "missing_entity_ids": list(missing_seeds),
-        "limits_applied": limits_applied,
+        "limits_applied": False if oracle_mode else limits_applied,
+        "missing_gold_support_fact_ids": missing_gold_support_facts,
+        "oracle_complete": (
+            oracle_mode
+            and not missing_gold_support_facts
+            and all(
+                canonical_id(answer, "accepted_answer_id") in candidate_answer_ids
+                for answer in (
+                    qa_record.get("accepted_answer_ids")
+                    if isinstance(qa_record.get("accepted_answer_ids"), (list, tuple))
+                    else ()
+                )
+            )
+        ),
     }
 
 
@@ -168,7 +261,10 @@ def _validate_query(qa_record: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _validate_settings(
-    settings: Mapping[str, Any] | None, relation_count: int
+    settings: Mapping[str, Any] | None,
+    relation_count: int,
+    *,
+    retrieval_mode: str | None = None,
 ) -> dict[str, Any]:
     if settings is not None and not isinstance(settings, Mapping):
         raise ValueError("settings must be a mapping")
@@ -185,11 +281,30 @@ def _validate_settings(
             raise ValueError(f"{name} must be an integer >= {minimum}")
         if maximum is not None and value > maximum:
             raise ValueError(f"{name} must be <= {maximum}")
-    if values["max_hops"] < relation_count:
+    configured_mode = (
+        retrieval_mode
+        if retrieval_mode is not None
+        else values.get("retrieval_mode", "constrained")
+    )
+    if not isinstance(configured_mode, str):
+        raise ValueError("retrieval_mode must be 'constrained' or 'oracle'")
+    normalized_mode = configured_mode.strip().lower()
+    mode_aliases = {
+        "constrained": "constrained",
+        "relation_constrained": "constrained",
+        "relation_constrained_bfs": "constrained",
+        "oracle": "oracle",
+        "oracle_retrieval": "oracle",
+    }
+    if normalized_mode not in mode_aliases:
+        raise ValueError("retrieval_mode must be 'constrained' or 'oracle'")
+    resolved_mode = mode_aliases[normalized_mode]
+    if resolved_mode == "constrained" and values["max_hops"] < relation_count:
         raise ValueError("max_hops must be at least the relation sequence length")
     return {
         "strategy": values["strategy"],
         "max_hops": values["max_hops"],
         "max_nodes": values["max_nodes"],
         "max_edges": values["max_edges"],
+        "retrieval_mode": resolved_mode,
     }

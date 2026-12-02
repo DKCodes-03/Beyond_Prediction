@@ -78,7 +78,75 @@ acquired ICEWS14 revision and archive checksum are recorded in
 `configs/dataset_config.yaml`; the SELR CLI parses its training, model, and
 retrieval YAML configs and validates the fields it consumes.
 
+## Phase 6 pre-test freeze
+
+Task 67 freezes the Task 64 hard-synthetic split and the Task 66 paired
+checkpoints, not the separate Task 62 scale samples. From the repository root,
+with the Task 64-66 local artifacts present, create the freeze before test
+evaluation:
+
+```powershell
+python -m src.evaluation.freeze_benchmark
+python -m src.evaluation.freeze_benchmark --verify outputs/experiments/frozen_benchmark/v1/benchmark_freeze.json
+```
+
+The exporter checks the Task 64 file hashes, Task 65/66 canonical input hashes,
+paired configurations and checkpoint metadata. It hashes, but does not parse,
+the held-out file. Checkpoint loading uses PyTorch pickle deserialization, so
+only use trusted, locally generated checkpoints. The exporter refuses to overwrite an existing freeze; use a new
+`--output-dir` for a new protocol. Verification checks the manifest checksum,
+source files, input manifests, data and checkpoints; it must pass before test
+evaluation. These referenced artifacts remain local and Git-ignored and must
+be preserved separately; the freeze JSON and checksum can be versioned.
+
+The `full_graph` condition uses the total graph entity and fact counts as
+retrieval bounds. The Task 65 condition named `unlimited` is still bounded.
+Difficulty cutoffs are fixed from training and validation dates, and candidate
+density is the Task 65 gold-answer-count proxy. The Task 66 manifest's
+recorded Git revision predates its training script; the exact historical
+training source and runtime cannot be reconstructed from that revision. The
+freeze records current source hashes and environment without claiming they
+are the original training source or runtime.
+
+## Task 81 oracle-retrieval comparison
+
+Run the complete six-configuration comparison from the repository root:
+
+```powershell
+python -m src.evaluation.expanded_oracle_comparison --experiment-dir outputs/experiments/expanded_oracle_comparison
+```
+
+The runner writes a checksummed training plan before training, trains baseline,
+SELR (3 steps), latent-step variants 1/2/4, and the bottleneck ablation on
+train/validation data for paired seeds 17, 23, and 42, then freezes all
+checkpoints and source hashes before test evaluation. It refuses to overwrite
+an existing experiment directory. The freeze, training history, evaluation
+report, and 18 prediction files are saved under
+`outputs/experiments/expanded_oracle_comparison/`.
+
+All six configurations scored 1.0 exact match and micro/macro precision,
+recall, and F1 for every seed on the 54-example test split; oracle completeness
+and candidate recall were 1.0 for all 18 runs. Note that this expanded
+follow-up was run after the earlier four-configuration Task 81 results on the
+same test split had been inspected. It completes the requested variant
+comparison but is not an independent untouched confirmatory evaluation.
+Oracle retrieval removes retrieval misses, so these results do not establish
+constrained-retrieval performance or generalization.
+
 ## Setup
+
+Task 75 provides a CPU-only reproduction gate for a fresh checkout:
+
+```powershell
+python -m src.evaluation.reproducibility --output-dir outputs/experiments/reproducibility_smoke_test
+python -m src.evaluation.reproducibility --output-dir outputs/experiments/reproducibility_smoke_test --run-tests
+```
+
+The first command executes the temporal-fixture end-to-end pipeline, saves and
+reloads a tiny checkpoint, writes predictions/metrics/configuration artifacts,
+and hashes source and report artifacts for traceability. The second command
+also runs the core pipeline, utility, and evaluation test targets. Use only
+trusted locally generated checkpoints.
 
 The verified starter environment uses Python 3.11.9, CPU-only PyTorch 2.7.1,
 NumPy 2.2.6, NetworkX 3.4.2, pytest 9.1.1, and PyYAML 6.0.2. CUDA is not
@@ -102,15 +170,15 @@ conda env create -f environment.yml
 conda activate beyond-prediction
 ```
 
-For interactive dataset exploration, install the optional notebook dependencies
+For the analysis and exploration notebooks, install the notebook dependencies
 in the same environment:
 
 ```powershell
-python -m pip install pandas matplotlib ipykernel
+python -m pip install -r requirements-notebooks.txt
 ```
 
-Open `notebooks/dataset_exploration.ipynb` in a notebook-enabled editor and
-select that environment. It reads the local ICEWS14 archive described below,
+Open a notebook in a notebook-enabled editor and select that environment.
+`dataset_exploration.ipynb` reads the local ICEWS14 archive described below,
 does not load held-out QA labels, and does not write processed artifacts. Its
 sampled retrieval diagnostics are exploratory, not benchmark results.
 
@@ -255,12 +323,12 @@ split after all checkpoints were fixed. Both variants achieved 1.0 mean exact
 match across seeds 17, 23, and 42 (sample standard deviation 0.0); the paired
 SELR-minus-baseline difference was 0.0, so the predeclared +0.05 SELR target
 was not met. The pilot result is recorded in
-`outputs/experiments/task44_learned_comparison/comparison.json`, including
+`outputs/experiments/baseline_selr_comparison/comparison.json`, including
 input hashes, configs, training histories, test metrics, per-seed predictions,
 and a source-tree checksum. It does not establish full-data or
 natural-language QA generalization. Task 45's hop/time-type and retrieval
 coverage breakdowns, plus inference-efficiency measurements, are saved in
-`outputs/experiments/task44_learned_comparison/task45_metrics.json`. The report
+`outputs/experiments/baseline_selr_comparison/learned_comparison_metrics.json`. The report
 records the CPU, batch size, timing scope, memory-measurement limitations, and
 encoder-token definition.
 
@@ -327,7 +395,7 @@ writes the facts, splits, and provenance manifest.
 The frozen Task 44 command below trains the matched baseline and SELR models
 for seeds 17, 23, and 42, then evaluates their selected checkpoints. It uses
 the preserved Task 34 pilot artifacts and writes to
-`outputs/experiments/task44_learned_comparison/`:
+`outputs/experiments/baseline_selr_comparison/`:
 
 ```powershell
 python -m src.evaluation.learned_comparison
@@ -429,7 +497,7 @@ runner selects the explanation-stage checkpoint by validation answer exact
 match, then evaluates both checkpoints on the same test split. Results, paired
 predictions, and every post-training answer failure (classified as a regression
 or persistent failure) are written to
-`outputs/experiments/task53_explanation_comparison/`. Test results are not
+`outputs/experiments/explanation_regression_comparison/`. Test results are not
 written if explanation training reaches its runtime limit. Supply alternate
 input paths, checkpoint, seed, or output directory with the corresponding
 CLI options; an existing comparison result is never overwritten.
@@ -449,7 +517,7 @@ finish within budget. A time-capped run is recorded as incomplete and test
 labels remain unused. The result manifest includes input hashes, code revision,
 source-tree checksum, configs, training histories, and test metrics; per-seed
 predictions are exported alongside it under
-`outputs/experiments/task44_learned_comparison/`. Use a distinct `--output-dir`
+`outputs/experiments/baseline_selr_comparison/`. Use a distinct `--output-dir`
 to preserve an earlier run.
 
 ### Task 55 Qwen validation
@@ -459,7 +527,7 @@ official GPTQ-Int4 variant. A Colab Tesla T4 successfully ran its NF4 4-bit
 inference smoke test (1.67 seconds; 5.19 GiB peak PyTorch-allocated VRAM).
 There is still no demonstrated research need to justify integration, so
 Qwen/QLoRA remains deferred. The full run details and limitations are in
-`outputs/reports/task55_qwen_validation.md`. The smoke-test cells and saved
+`outputs/reports/qwen_validation.md`. The smoke-test cells and saved
 outputs are in `notebooks/qwen_4bit_smoke_test.ipynb`.
 
 ### Task 56 opt-in Qwen/QLoRA integration
@@ -503,7 +571,7 @@ archive = Path("data/raw/icews14/tflex_icews14_all.zip")
 metadata = Path("data/raw/icews14/tflex_icews14_meta.json")
 run_fact_scale_sample_preparation(
     raw_facts=load_icews14_facts(archive, metadata),
-    output_dir="outputs/experiments/task62_fact_scale_samples",
+    output_dir="outputs/experiments/fact_scale_samples",
     fact_sampling_seed=17,
     qa_seed=61,
     max_hops=2,
@@ -537,9 +605,13 @@ candidate coverage. Aggregate reports are saved under
 The hard-synthetic benchmark and disjoint splits used for the pilot and repeated
 runs are saved under
 `outputs/experiments/task61_hard_synthetic/` and
-`outputs/experiments/task64_hard_synthetic_splits/`. Task 64 excludes overlap
-with the earlier pilot-test QA, path, and query signatures. Regenerate those
-artifacts with:
+`outputs/experiments/hard_synthetic_splits/`. Task 64 excludes overlap
+with the earlier pilot-test QA, path, and query signatures. The Task 76 reasoning
+benchmark adds exact 3-, 4-, and 5-hop slices, exact
+5/10/25/50/100-candidate pools, ambiguity and temporal-conflict metadata,
+graph verification, concrete matched complexity controls, and SHA-256 manifest
+hashes. It can be generated and exported independently of learned checkpoints.
+Regenerate the artifacts with:
 
 ```powershell
 @'
@@ -561,7 +633,7 @@ run_synthetic_benchmark(
     qa_records=benchmark["qa_records"],
     seed=61,
 )
-destination = Path("outputs/experiments/task64_hard_synthetic_splits")
+destination = Path("outputs/experiments/hard_synthetic_splits")
 destination.mkdir(parents=True, exist_ok=True)
 for name, records in (
     ("facts.json", benchmark["facts"]),
@@ -597,7 +669,7 @@ manifest = {
     },
     "split_manifest": split_result,
 }
-(destination / "task64_artifacts.json").write_text(
+(destination / "benchmark_artifacts.json").write_text(
     json.dumps(manifest, indent=2, sort_keys=True) + "\n",
     encoding="utf-8",
 )
@@ -609,9 +681,9 @@ files:
 
 ```powershell
 .\.venv\Scripts\python.exe -m src.evaluation.ablation_training `
-  --facts outputs/experiments/task64_hard_synthetic_splits/facts.json `
-  --train-split outputs/experiments/task64_hard_synthetic_splits/train.json `
-  --validation-split outputs/experiments/task64_hard_synthetic_splits/val.json `
+  --facts outputs/experiments/hard_synthetic_splits/facts.json `
+  --train-split outputs/experiments/hard_synthetic_splits/train.json `
+  --validation-split outputs/experiments/hard_synthetic_splits/val.json `
   --max-hops 4 `
   --output-dir outputs/experiments/task65_hard_synthetic_pilot `
   --seed 61
@@ -624,9 +696,9 @@ a test-split path:
 
 ```powershell
 .\.venv\Scripts\python.exe -m src.evaluation.ablation_training `
-  --facts outputs/experiments/task64_hard_synthetic_splits/facts.json `
-  --train-split outputs/experiments/task64_hard_synthetic_splits/train.json `
-  --validation-split outputs/experiments/task64_hard_synthetic_splits/val.json `
+  --facts outputs/experiments/hard_synthetic_splits/facts.json `
+  --train-split outputs/experiments/hard_synthetic_splits/train.json `
+  --validation-split outputs/experiments/hard_synthetic_splits/val.json `
   --max-hops 4 `
   --pilot-results outputs/experiments/task65_hard_synthetic_pilot/pilot_results.json `
   --output-dir outputs/experiments/task66_repeated_training `

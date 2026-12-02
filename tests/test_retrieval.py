@@ -296,6 +296,65 @@ def test_retrieval_rejects_limits_that_cannot_cover_query(temporal_graph, two_ho
         )
 
 
+def test_oracle_retrieval_guarantees_gold_facts_and_answers(
+    temporal_graph, two_hop_query
+):
+    qa = {
+        **two_hop_query,
+        "accepted_answer_ids": ["c"],
+        "supporting_path_fact_ids": ["f_ab", "f_bc"],
+        "provenance": {"supporting_fact_ids": ["f_ab", "f_bc"]},
+    }
+    result = retrieve_subgraph(
+        temporal_graph,
+        qa,
+        graph_id="fixture-v1",
+        retrieval_mode="oracle",
+        settings={"max_nodes": 1, "max_edges": 0, "retrieval_mode": "oracle"},
+    )
+
+    assert {fact["fact_id"] for fact in result["facts"]} >= {"f_ab", "f_bc"}
+    assert "c" in result["candidate_answer_ids"]
+    assert result["oracle_complete"] is True
+    assert result["missing_gold_support_fact_ids"] == []
+    assert result["limits_applied"] is False
+
+
+def test_oracle_retrieval_requires_gold_labels(temporal_graph, two_hop_query):
+    with pytest.raises(ValueError, match="requires supporting_path_fact_ids"):
+        retrieve_subgraph(
+            temporal_graph,
+            {
+                **two_hop_query,
+                "accepted_answer_ids": ["c"],
+            },
+            graph_id="fixture-v1",
+            retrieval_mode="oracle",
+        )
+
+
+def test_oracle_retrieval_bypasses_hop_and_node_limits(
+    temporal_graph, two_hop_query
+):
+    result = retrieve_subgraph(
+        temporal_graph,
+        {
+            **two_hop_query,
+            "accepted_answer_ids": ["c"],
+            "supporting_path_fact_ids": ["f_ab", "f_bc"],
+        },
+        graph_id="fixture-v1",
+        settings={
+            "max_hops": 1,
+            "max_nodes": 1,
+            "max_edges": 0,
+            "retrieval_mode": "oracle",
+        },
+    )
+
+    assert result["oracle_complete"] is True
+
+
 def test_retrieval_cache_key_is_stable_for_equivalent_inputs(two_hop_query):
     base = retrieval_cache_key(
         "dataset-v1", "graph-v1", "train", two_hop_query

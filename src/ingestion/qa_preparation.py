@@ -92,7 +92,12 @@ def prepare_qa(
                     seed, relation_sequence, cutoff, entities, relations
                 ),
                 "seed_entity_ids": [seed],
+                "seed_entity_label": entities.get(seed, seed),
                 "relation_sequence": list(relation_sequence),
+                "relation_labels": {
+                    relation: relations.get(relation, relation)
+                    for relation in relation_sequence
+                },
                 "temporal_constraint": {
                     "operator": "on_or_before",
                     "cutoff_date": cutoff,
