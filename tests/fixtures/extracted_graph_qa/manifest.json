@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "gold_facts": "gold_facts.json",
+  "questions": "questions.json",
+  "graph_sources": [{"path": "bulletin.md"}, {"path": "contact_log.csv"}],
+  "entity_catalog": {
+    "northport": ["Northport Council", "NPC"],
+    "riverdale": ["Riverdale Council"],
+    "oak": ["Oak Council"],
+    "hill": ["Hill Board"],
+    "cedar": ["Cedar Council"],
+    "elm": ["Elm Board"],
+    "water": ["Water Commission"],
+    "harbor": ["Harbor Authority"]
+  }
+}

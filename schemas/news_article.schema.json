@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Local news article v1",
+  "type": "object",
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "article_id": {"type": "string", "pattern": "\\S"},
+    "published_date": {
+      "type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "body": {"type": "string", "pattern": "\\S"}
+  },
+  "required": ["schema_version", "article_id", "published_date", "body"],
+  "additionalProperties": false
+}

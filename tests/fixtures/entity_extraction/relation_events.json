@@ -1,0 +1,5 @@
+[
+  {"subject": "Northport Council", "predicate": "  MET   with  ", "object": "Riverdale Council", "date": "yesterday"},
+  {"subject": "Lake County", "relation_id": "cooperated_with", "object": "Milford Board"},
+  {"subject": "Harbor District", "relation": "criticized", "object": "Cedar County"}
+]

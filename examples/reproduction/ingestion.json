@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {"path":"unseen_sources/meeting_notes.md"},
+    {"path":"unseen_sources/article.json","source_type":"news"},
+    {"path":"unseen_sources/new_contact.csv"}
+  ],
+  "entity_catalog": {
+    "northport":["Northport Council"],"riverdale":["Riverdale Council"],
+    "cedar":["Cedar County"],"elm":["Elm Board"]
+  },
+  "on_failure":"fail",
+  "allow_generated_entities":false
+}

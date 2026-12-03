@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "training_facts": "training_facts.json",
+  "training_questions": "training_questions.json",
+  "ingestion": "ingestion.json",
+  "evaluation_questions": "evaluation_questions.json",
+  "model": {
+    "encoder": {"embedding_dim": 16, "dropout": 0.0},
+    "answer_head": {"max_candidates": 8},
+    "selr": {"latent_dim": 16, "max_steps": 2}
+  },
+  "retrieval": {"strategy": "relation_constrained_bfs", "max_hops": 2, "max_nodes": 16, "max_edges": 24},
+  "training": {
+    "model_variant": "selr",
+    "objective": "answer_only",
+    "seed": 114,
+    "deterministic": true,
+    "device": "cpu",
+    "num_threads": 1,
+    "num_workers": 0,
+    "batch_size": 1,
+    "max_epochs": 1,
+    "max_steps": 16,
+    "max_runtime_seconds": 120,
+    "optimizer": {"name": "adamw", "learning_rate": 0.02, "weight_decay": 0.0},
+    "validation": {"every_epochs": 1, "early_stopping_patience": 1}
+  },
+  "explanation_steps": 120,
+  "explanation_loss_weight": 0.5
+}

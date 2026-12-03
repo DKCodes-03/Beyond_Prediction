@@ -1,0 +1,8 @@
+[
+  {"subject_id": "northport", "relation_id": "met", "object_id": "riverdale", "timestamp": "2024-06-12", "source_id": "gold:bulletin:1"},
+  {"subject_id": "northport", "relation_id": "met", "object_id": "oak", "timestamp": "2024-06-12", "source_id": "gold:bulletin:2"},
+  {"subject_id": "riverdale", "relation_id": "visited", "object_id": "hill", "timestamp": "2024-06-12", "source_id": "gold:bulletin:3"},
+  {"subject_id": "cedar", "relation_id": "cooperated_with", "object_id": "elm", "timestamp": "2024-06-12", "source_id": "gold:bulletin:4"},
+  {"subject_id": "northport", "relation_id": "contacted", "object_id": "water", "timestamp": "2024-06-08", "source_id": "gold:contact-log:1"},
+  {"subject_id": "northport", "relation_id": "contacted", "object_id": "harbor", "timestamp": "2024-06-20", "source_id": "gold:contact-log:2"}
+]

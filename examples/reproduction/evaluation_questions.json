@@ -1,0 +1,16 @@
+[
+  {
+    "qa_id":"known-path-new-source",
+    "question":"Which county did a council that Northport met visit by June 13?",
+    "seed_entity_ids":["northport"],"relation_sequence":["met","visited"],
+    "temporal_constraint":{"operator":"on_or_before","cutoff_date":"2024-06-13"},
+    "accepted_answer_ids":["cedar"]
+  },
+  {
+    "qa_id":"new-path-new-source",
+    "question":"Who had Cedar County contacted by June 14?",
+    "seed_entity_ids":["cedar"],"relation_sequence":["contacted"],
+    "temporal_constraint":{"operator":"on_or_before","cutoff_date":"2024-06-14"},
+    "accepted_answer_ids":["elm"]
+  }
+]

@@ -177,12 +177,36 @@ def run_learned_comparison(
         _write_json(result_path, summary)
         return summary
 
+    return _evaluate_trained_runs(
+        facts,
+        train_records,
+        test_records,
+        training_config=training_config,
+        model_config=model_config,
+        retrieval_config=retrieval_config,
+        result_path=result_path,
+        summary=summary,
+    )
+
+
+def _evaluate_trained_runs(
+    facts: Sequence[Mapping[str, Any]],
+    train_records: Sequence[Mapping[str, Any]],
+    test_records: Sequence[Mapping[str, Any]],
+    *,
+    training_config: Mapping[str, Any],
+    model_config: Mapping[str, Any],
+    retrieval_config: Mapping[str, Any],
+    result_path: Path,
+    summary: dict[str, Any],
+) -> dict[str, Any]:
+    destination = result_path.parent
     test_metrics: dict[str, list[dict[str, Any]]] = {
         "baseline": [],
         "selr": [],
     }
-    for run in run_results:
-        predictions = _evaluate_checkpoint(
+    for run in summary["training_runs"]:
+        predictions, _ = _evaluate_checkpoint(
             facts,
             train_records,
             test_records,
@@ -271,10 +295,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=Path,
         default=Path("outputs/experiments/task44_learned_comparison"),
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--export-report",
         action="store_true",
         help="Measure saved Task 44 checkpoints and export the Task 45 report only.",
+    )
+    mode.add_argument(
+        "--resume-evaluation",
+        action="store_true",
+        help="Finish test evaluation using all six saved training runs.",
     )
     args = parser.parse_args(argv)
     input_paths = {
@@ -305,15 +335,61 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
         return 0
-    result = run_learned_comparison(
-        payloads["facts"],
-        {name: payloads[name] for name in ("train", "validation", "test")},
-        input_hashes=input_hashes,
-        training_config=config,
-        model_config=model,
-        retrieval_config=retrieval,
-        output_dir=args.output_dir,
-    )
+    splits = {name: payloads[name] for name in ("train", "validation", "test")}
+    if args.resume_evaluation:
+        _validate_frozen_inputs(payloads["facts"], splits, input_hashes)
+        _validate_frozen_configs(config, model, retrieval)
+        result_path = args.output_dir / "comparison.json"
+        summary = _read_json_object(result_path, "comparison")
+        if (
+            summary.get("benchmark") != "matched_learned_baseline_vs_selr"
+            or summary.get("status") != "training"
+            or summary.get("test_evaluation_performed") is not False
+            or summary.get("input_sha256") != input_hashes
+        ):
+            raise ValueError("expected an unfinished comparison with matching inputs")
+        runs = summary.get("training_runs")
+        expected_pairs = [
+            (seed, variant) for seed in _SEEDS for variant in ("baseline", "selr")
+        ]
+        if (
+            not isinstance(runs, list)
+            or any(not isinstance(run, Mapping) for run in runs)
+            or [(run.get("seed"), run.get("variant")) for run in runs] != expected_pairs
+        ):
+            raise ValueError("resuming evaluation requires all six paired training runs")
+        for run in runs:
+            if (
+                run["stop_reason"] == "max_runtime"
+                or run["elapsed_seconds"] > config["max_runtime_seconds"]
+                or not Path(run["best_checkpoint"]).is_file()
+            ):
+                raise ValueError(
+                    "each saved run needs an in-budget training and best checkpoint"
+                )
+        summary["evaluation_runner_sha256"] = hashlib.sha256(
+            Path(__file__).read_bytes()
+        ).hexdigest()
+        result = _evaluate_trained_runs(
+            payloads["facts"],
+            splits["train"],
+            splits["test"],
+            training_config=config,
+            model_config=model,
+            retrieval_config=retrieval,
+            result_path=result_path,
+            summary=summary,
+        )
+    else:
+        result = run_learned_comparison(
+            payloads["facts"],
+            splits,
+            input_hashes=input_hashes,
+            training_config=config,
+            model_config=model,
+            retrieval_config=retrieval,
+            output_dir=args.output_dir,
+        )
     print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
     return 0
 

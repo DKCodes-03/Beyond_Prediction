@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "gold": {
+    "entities": "entity_extraction/gold.json",
+    "relations": "entity_extraction/relation_gold.json",
+    "timestamps": "temporal_expression_gold.json",
+    "entity_resolution": "entity_resolution_gold.json"
+  },
+  "graph_sources": [
+    {"path": "entity_extraction/events.txt", "anchor_date": "2024-06-13"},
+    {"path": "entity_extraction/relation_events.json", "anchor_date": "2024-06-13"}
+  ],
+  "entity_catalog": {
+    "northport": ["Northport Council", "NPC"],
+    "riverdale": ["Riverdale Council", "RDC"],
+    "lake_county": ["Lake County"],
+    "southport": ["Southport Council"],
+    "milford": ["Milford Board"]
+  }
+}

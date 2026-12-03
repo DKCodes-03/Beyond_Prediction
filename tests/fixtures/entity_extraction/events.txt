@@ -1,0 +1,4 @@
+subject|relation|object|timestamp
+Northport Council|met|Riverdale Council|2024-06-12
+Lake County|visited|Southport Council|yesterday
+Malformed event record

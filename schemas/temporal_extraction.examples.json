@@ -1,0 +1,34 @@
+[
+  {
+    "schema_version": 1,
+    "subject": {"text": "Northport Council", "entity_id": "northport_council"},
+    "relation": {"text": "met", "relation_id": "met"},
+    "object": {"text": "Riverdale Council", "entity_id": "riverdale_council"},
+    "timestamp": {"text": "2024-06-12", "date": "2024-06-12", "kind": "explicit"},
+    "provenance": {
+      "source_id": "example:meeting-log.csv",
+      "source_type": "csv",
+      "locator": "row:2"
+    },
+    "confidence": null
+  },
+  {
+    "schema_version": 1,
+    "subject": {"text": "the Northport delegation"},
+    "relation": {"text": "met"},
+    "object": {"text": "Riverdale officials"},
+    "timestamp": {
+      "text": "yesterday",
+      "date": "2024-06-12",
+      "kind": "relative",
+      "anchor_date": "2024-06-13"
+    },
+    "provenance": {
+      "source_id": "example:council-bulletin",
+      "source_type": "document",
+      "locator": "page:1/paragraph:2",
+      "excerpt": "Yesterday, the Northport delegation met Riverdale officials."
+    },
+    "confidence": 0.85
+  }
+]

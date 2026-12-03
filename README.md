@@ -78,6 +78,529 @@ acquired ICEWS14 revision and archive checksum are recorded in
 `configs/dataset_config.yaml`; the SELR CLI parses its training, model, and
 retrieval YAML configs and validates the fields it consumes.
 
+### Phase 9 extraction contract
+
+[Temporal extraction schema v1](schemas/temporal_extraction.schema.json)
+describes one dated event per record. It preserves the subject, relation, object,
+and timestamp as written in the source. Canonical entity and relation IDs may
+be added as they become available. Provenance identifies the source and the
+location within it. Confidence is a score from 0 to 1 or `null` when the
+extractor supplies no score.
+
+Validate each record with a Draft 2020-12 validator with date-format checking
+enabled. Dates must be valid calendar dates in `YYYY-MM-DD` form. Relative
+expressions require an explicit anchor date, such as a document's publication
+date. Report invalid dates and unresolved relative timestamps as extraction
+failures. See the [CSV and document examples](schemas/temporal_extraction.examples.json).
+
+Graph construction requires resolved subject, relation, and object IDs. Once
+those are available, map them and `timestamp.date` into the existing canonical
+fact contract and retain the extraction record for source and confidence
+tracking. Increment `schema_version` when changing the record incompatibly.
+
+Task 92 extracts subject and object mentions from explicit TXT event records,
+JSON/JSONL, CSV, and simple English event clauses in Markdown or Word
+(`.docx`). Use `source_type="document"` with
+`extract_entity_mentions()` to process plain text as document prose. The
+extractor attaches source locations to mentions and logs unsupported records
+or missing roles. Its document rules cover a small set of active-voice clauses.
+
+Run the hand-labeled fixture evaluation from the repository root.
+
+```sh
+python -m src.ingestion.entity_extraction tests/fixtures/entity_extraction/gold.json
+```
+
+An exact match requires the same source location, role, and mention text.
+On this fixture the extractor found 15 of 17 mentions with zero false
+positives, yielding 100% precision, 88.24% recall, and 93.75% F1. Both
+misses came from a passive-voice document sentence. The fixture measures
+behavior on these examples and is too small to estimate general performance.
+
+Task 93 uses `extract_temporal_expressions()` to normalize date mentions to
+`YYYY-MM-DD` and return their character positions in the source text. Explicit
+dates can use ISO or full English month names with a year. Relative forms
+include yesterday, today, tomorrow, the day before yesterday, the day after
+tomorrow, and numeric day offsets such as `3 days ago` or `in 2 days`. Supply
+the document's reference date as `anchor_date`; relative dates never default
+to the current date. Recognized dates with invalid values, missing anchors,
+or out-of-range results are reported separately from valid dates.
+
+```sh
+python -m src.ingestion.temporal_extraction tests/fixtures/temporal_expression_gold.json
+```
+
+The labeled fixture scored 11 of 12 expression/date pairs (91.67%) and
+matched all expected results and failures in 8 of 9 cases. The missed
+expression uses a spelled-out offset, `two days ago`, outside the current
+rules.
+
+Task 94 uses `extract_canonical_events()` to keep event direction, original
+wording, source location, and any available date text. The Phase 9 starter
+inventory has four relation IDs.
+
+| ID | Recognized wording in structured records |
+| --- | --- |
+| `met` | meet, met, met with |
+| `visited` | visit, visited |
+| `contacted` | contact, contacted, called |
+| `cooperated_with` | cooperate with, cooperated with |
+
+Structured records also accept the canonical IDs. The document parser
+recognizes the past-tense forms in simple active-voice clauses. The extractor
+reports unsupported record wording, missing relations, unsupported relation
+labels, missing endpoints, and source-read errors separately.
+
+```sh
+python -m src.ingestion.relation_extraction tests/fixtures/entity_extraction/relation_gold.json
+```
+
+On the hand-labeled fixture, 8 of 9 source-location and relation-ID pairs
+matched, with zero false positives. Precision was 100%, recall 88.89%, and
+F1 94.12%. The missed event was a passive-voice sentence.
+
+Task 95 uses `resolve_entity_mentions()` with a catalog mapping each
+canonical ID to its accepted names and aliases. Matching applies Unicode NFKC
+normalization, case folding, and whitespace collapse. A name shared by multiple
+catalog entries remains unresolved, with the candidate IDs listed. Uncataloged
+names receive stable `entity:mention:` IDs derived from normalized spelling.
+This fallback can group different entities that share a name, so use a
+catalog to express known ambiguity. Every merged entity retains the original
+mention text, role, and provenance for each occurrence.
+
+```sh
+python -m src.ingestion.entity_resolution tests/fixtures/entity_resolution_gold.json
+```
+
+The labeled fixture scored 6 of 7 linkage decisions (85.71%), including the
+expected abstention for an ambiguous alias. The mismatch was a paraphrase
+missing from the alias catalog.
+
+Task 96 combines event extraction, date normalization, and entity
+resolution with the existing directed graph builder.
+
+```python
+from src.ingestion.extracted_graph import ExtractionSource, build_graph_from_sources
+
+result = build_graph_from_sources(
+    [ExtractionSource("tests/fixtures/entity_extraction/events.txt", anchor_date="2024-06-13")],
+    catalog={},
+)
+print(result.graph.facts)
+print(result.evidence_by_fact_id)
+print(result.failures)
+```
+
+Each graph edge uses the canonical point-date fact contract. Duplicate events
+share a stable fact ID, and `evidence_by_fact_id` keeps every contributing
+extraction record and source location. Extraction confidence is `null` because
+the rule-based pipeline supplies no score. Missing or unsupported timestamps,
+date ranges, and ambiguous entity links are reported with their source
+location and excluded from graph construction.
+
+Task 97 exports a versioned extraction-quality report with SHA-256 checksums
+for the fixture manifest, labels, and source files.
+
+```sh
+python -m src.evaluation.extraction_quality tests/fixtures/extraction_quality_manifest.json \
+  --output outputs/experiments/task97_extraction_quality/report.json
+```
+
+The report keeps entity, relation, timestamp, and linkage scores separate.
+Its graph-level duplicate rate divides the number of accepted records beyond
+the first record per fact by the total number of accepted records. The fixture
+yields three accepted records and two facts, for a duplicate rate of 33.33%.
+All three confidence values are unscored. The confidence histogram only counts
+numeric scores, and the report counts extraction failures by stage and reason.
+
+Task 98 runs the same questions and cutoffs against a hand-labeled graph and
+an extracted graph. Both runs use deterministic graph traversal so that the
+comparison isolates the graph inputs.
+
+```sh
+python -m src.evaluation.extracted_graph_qa tests/fixtures/extracted_graph_qa/manifest.json \
+  --output-dir outputs/experiments/task98_extracted_graph_qa
+```
+
+On the five-question diagnostic fixture, exact match was 100% on the gold
+graph and 20% on the extracted graph. The fixture contains wording outside the
+document parser's rules and a deliberately incorrect date in a CSV row.
+Missing events yield a partial answer set, a broken two-hop path, and a missing
+seed. The incorrect date creates an extra answer before the cutoff. The
+export includes paired answers and witness paths, both fact sets, source
+evidence and failures, and a report with input checksums.
+
+### Phase 10 explanation benchmark
+
+Task 99 generates one deterministic reference explanation per QA and accepted
+answer pair. Each reference includes an ordered path with graph fact IDs and
+source IDs. The validator checks that every labeled pair has a reference and
+that each path follows the query's direction, relations, and time cutoff.
+Input checksums bind the benchmark to its graph and QA records.
+
+```sh
+python -m src.evaluation.explanation_benchmark build \
+  --facts tests/fixtures/extracted_graph_qa/gold_facts.json \
+  --questions tests/fixtures/extracted_graph_qa/questions.json \
+  --benchmark outputs/experiments/task99_explanation_benchmark/references.json
+```
+
+To verify a saved benchmark, replace `build` with `validate` and keep the
+same paths. The fixture covers five questions with six reference explanations,
+including a multi-answer question and a two-hop path with both facts on the
+inclusive cutoff.
+
+Task 100 scores structured submissions against those benchmark answers.
+Submit a JSON array with `qa_id`, `answer_id`, and an ordered
+`supporting_path` of graph edge claims. The scorer accepts any valid path to
+the answer. Factual support and temporal consistency use all submitted edge
+claims as their denominator. Complete-path validity uses all benchmark answer
+pairs, including missing submissions. The report records both the aggregate
+metrics and the reasons each path failed.
+
+```sh
+python -m src.evaluation.explanation_metrics_report \
+  --facts tests/fixtures/extracted_graph_qa/gold_facts.json \
+  --questions tests/fixtures/extracted_graph_qa/questions.json \
+  --benchmark outputs/experiments/task99_explanation_benchmark/references.json \
+  --submissions tests/fixtures/extracted_graph_qa/explanation_submissions.json \
+  --output outputs/experiments/task100_explanation_metrics/report.json
+```
+
+The diagnostic submissions score 3 of 4 on factual edge support, 3 of 4
+on temporal consistency, and 2 of 6 on complete-path validity.
+
+Task 101 re-runs deterministic graph traversal after deleting the first
+supporting fact for each reference answer. A paired control deletes one fact
+outside all selected witness paths for that question, when available.
+The report tracks answer-set changes separately from explanation loss or
+rerouting. This experiment measures structural dependence in the reference
+graph. A trained explanation decoder requires its own ablation measurement.
+
+```sh
+python -m src.evaluation.evidence_ablation \
+  --facts tests/fixtures/extracted_graph_qa/gold_facts.json \
+  --questions tests/fixtures/extracted_graph_qa/questions.json \
+  --benchmark outputs/experiments/task99_explanation_benchmark/references.json \
+  --output outputs/experiments/task101_evidence_ablation/report.json
+```
+
+On the six reference pairs, targeted removal changes all six answer sets
+and removes all six target explanations. Control removal changes neither.
+A separate test with redundant evidence verifies that the answer can survive
+while the explanation switches to a different fact.
+
+Task 102 freezes the input batch and model weights and intervenes on the
+post-reasoner states shared by the answer head and explanation decoder.
+The identity control copies the states. The two interventions zero the first
+valid state or negate all valid states while keeping the latent mask fixed.
+The report measures decoded answer sets and answer probabilities separately
+from greedy explanation token sequences and first-token logits.
+
+```sh
+python -m src.evaluation.latent_perturbation --seed 53 \
+  --output outputs/experiments/task102_latent_perturbation/report.json
+```
+
+The two-example CPU diagnostic uses seeded initial weights. Negation changed
+one answer set, and both interventions changed first-token logits. The
+greedy explanation tokens stayed the same. These measurements describe
+sensitivity under the chosen interventions. To evaluate a trained model, pass
+the loaded evaluation-mode SELR model and its encoded batch to
+`build_latent_perturbation_report()`.
+
+Task 103 extends the staged SELR runner with `--score-explanations`. Both
+checkpoints use the same frozen encoder, retrieved candidates, and test
+questions. The explanation stage uses training-only targets and vocabulary.
+Checkpoint selection uses validation answer exact match. The report exports
+paired answer predictions, an exact two-sided McNemar test, generated
+explanations, and their graph support, temporal consistency, and path validity.
+The answer-only checkpoint has no explanation decoder, so its explanation
+outputs are marked unavailable. The graph scorer uses the lexicographically
+first accepted answer per question, matching explanation training.
+
+```sh
+pilot=outputs/experiments/task46_icews14_preprocessing/input_artifacts
+python -m src.evaluation.explanation_comparison \
+  --facts "$pilot/processed/facts.json" --train-split "$pilot/splits/train.json" \
+  --validation-split "$pilot/splits/val.json" --test-split "$pilot/splits/test.json" \
+  --answer-checkpoint outputs/experiments/local_learned_comparison/selr_seed_17/checkpoints/best.pt \
+  --output-dir outputs/experiments/task103_checkpoint_comparison --score-explanations
+```
+
+The seed-17 ICEWS14 pilot yielded 100% answer exact match for both checkpoints
+across 1,770 questions, with zero discordant pairs. The explanation-trained
+checkpoint produced 1,577 parseable paths. Of 2,639 edge claims, 720 were
+graph-supported and 2,023 passed the date cutoff. Zero test questions had a
+complete valid explanation path. This comparison describes one pilot seed and
+includes additional training in the explanation stage.
+
+Task 104 repeats the Task 103 procedure for seeds 23 and 42. For each repeat,
+set `--seed` and the seed in the answer checkpoint path, and write to
+`outputs/experiments/task104_checkpoint_comparisons/seed_<seed>`.
+Join the checkpoint results and predictions by question with:
+
+```sh
+python -m src.evaluation.explanation_supervision_analysis \
+  --questions outputs/experiments/task46_icews14_preprocessing/input_artifacts/splits/test.json \
+  --comparisons outputs/experiments/task103_checkpoint_comparison/comparison.json \
+    outputs/experiments/task104_checkpoint_comparisons/seed_23/comparison.json \
+    outputs/experiments/task104_checkpoint_comparisons/seed_42/comparison.json \
+  --output outputs/experiments/task104_supervision_analysis/report.json
+```
+
+Answer exact match stayed at 100% in every seed, with zero changed correctness
+outcomes. The average factual edge support was 23.53% (sample SD 3.26 percentage
+points) and average temporal consistency was 78.37% (SD 2.74 points).
+Complete-path validity was 0% for both one- and two-hop questions in every
+seed. The pilot starts at an accuracy ceiling and uses the same test questions
+for all seeds. A causal estimate of explanation supervision would require a
+matched answer-only continuation control.
+
+Task 105 replays the trained explanation decoder and exports one attention
+weight per next-token and latent-state pair. It picks a valid and an invalid
+generation when both exist. When the run has zero valid generations, it
+uses a verified reference path fed token by token as a comparison and labels
+it teacher-forced. For the seed-17 pilot, both panels use the same question
+and checkpoint. Attention describes where the decoder placed weight. Causal
+effects require interventions such as the ones in Task 102.
+
+```sh
+pilot=outputs/experiments/task46_icews14_preprocessing/input_artifacts
+alignment=outputs/experiments/task105_explanation_alignment
+python -m src.evaluation.explanation_alignment trace \
+  --facts "$pilot/processed/facts.json" --train "$pilot/splits/train.json" \
+  --test "$pilot/splits/test.json" \
+  --comparison outputs/experiments/task103_checkpoint_comparison/comparison.json \
+  --output "$alignment/trace.json"
+python -m src.evaluation.explanation_alignment render \
+  --trace "$alignment/trace.json" --output "$alignment/alignment.png"
+```
+
+The render command uses Matplotlib and can run in a separate Python
+environment with the exported trace.
+
+Task 106 exports representative generated explanations alongside verified
+graph references. Each edge claim includes its matched fact and source ID
+when available, plus its cutoff check. Answer correctness and explanation
+metrics are recorded separately.
+
+```sh
+pilot=outputs/experiments/task46_icews14_preprocessing/input_artifacts
+python -m src.evaluation.explanation_case_studies \
+  --facts "$pilot/processed/facts.json" --questions "$pilot/splits/test.json" \
+  --comparison outputs/experiments/task103_checkpoint_comparison/comparison.json \
+  --alignment outputs/experiments/task105_explanation_alignment/trace.json \
+  --output outputs/experiments/task106_explanation_case_studies/report.json
+```
+
+Five seed-17 case studies cover a valid but irrelevant pair of graph edges,
+an unsupported edge, a graph fact dated after the cutoff, an invalid path
+format, and a missing end token. The answer set was correct in all five.
+In the case shared with Task 105, the expected path reached entity `1389`
+via relations `123` and `56`. The generated path used relations `156` and
+`115` and reached `3262`, even though both generated facts existed and met
+the cutoff. The pilot had zero complete valid generations, so the report
+labels successful paths as verified graph references.
+
+### Phase 11 ingestion orchestration
+
+Task 107 runs structured event files and unstructured documents from one
+[versioned configuration](tests/fixtures/extracted_graph_qa/ingestion_config.json).
+Source paths are relative to the config file. Format detection uses the file
+extension by default; set `source_type: "document"` to handle a TXT file as
+prose. Each source can override the default anchor date for relative dates.
+Set `allow_generated_entities` to `false` to require catalog matches, or
+`stop_after` to `"extraction"` to inspect resolved records before building
+the graph.
+
+```sh
+python -m src.ingestion.ingestion_pipeline \
+  --config tests/fixtures/extracted_graph_qa/ingestion_config.json \
+  --output outputs/experiments/task107_ingestion_pipeline/report.json
+```
+
+With `on_failure: "continue"`, the pipeline logs and records failures and
+builds the graph from accepted records. With `on_failure: "fail"`, it exports
+the failure ledger and exits with status 1 before building the graph. A run
+with zero accepted records also exits with status 1. The bundled CSV and
+document fixture produces three graph facts and reports three unsupported
+document clauses.
+
+Task 108 adds two source types to the shared ingestion config. The supported
+adapters and provenance locators are:
+
+| Source type | Input | Locator |
+| --- | --- | --- |
+| `txt` | Explicit event records in `.txt` or `.text` | Line |
+| `json` | Event arrays or JSONL | Record |
+| `csv` | Event rows with a header | Record |
+| `document` | Markdown, Word `.docx`, or TXT explicitly marked as prose | Paragraph and sentence |
+| `news` | Explicitly selected [local article JSON](schemas/news_article.schema.json) | Paragraph and sentence in the body |
+| `extracted_text` | TXT, TEXT, or Markdown with an explicit source type and `original_source_id` | Paragraph and sentence in the extracted text |
+
+The news adapter uses `published_date` as its relative-date anchor when the
+config supplies no anchor. News and extracted text preserve both the local
+input path and the original article or document ID, plus the sentence excerpt.
+Both reuse the bounded prose extraction rules. Prepare the article body or
+document text locally before ingestion.
+
+```sh
+python -m src.ingestion.ingestion_pipeline \
+  --config tests/fixtures/heterogeneous_ingestion/ingestion.json \
+  --output outputs/experiments/task108_heterogeneous_ingestion/report.json
+```
+
+The fixture produces five extraction records and four facts. The visit
+reported by the article and the extracted text shares one fact ID and retains
+both evidence records.
+
+Task 109 runs the mixed-source graph through constrained retrieval and SELR.
+Each query supplies its text, seed entity IDs, ordered relation IDs, and a
+temporal constraint. The pipeline uses the checkpoint's original frozen
+encoder vocabulary. Unseen IDs and tokens use the encoder's unknown entries.
+
+```sh
+pilot=outputs/experiments/task46_icews14_preprocessing/input_artifacts
+fixture=tests/fixtures/heterogeneous_ingestion
+python -m src.pipeline \
+  --ingestion-config "$fixture/ingestion.json" --questions "$fixture/questions.json" \
+  --comparison outputs/experiments/task103_checkpoint_comparison/comparison.json \
+  --training-facts "$pilot/processed/facts.json" --training-questions "$pilot/splits/train.json" \
+  --explain --output outputs/experiments/task109_source_qa/report.json
+```
+
+Omit `--explain` for answer-only inference. The report includes the graph
+facts, extraction evidence, retrieved fact IDs, candidate scores, and explanation
+status. Generated paths are checked against the retrieved subgraph and the
+predicted answer. In the demo, `cedar` is the sole candidate at the inclusive
+cutoff. A day earlier, retrieval reaches only the first hop. The decoder's
+generated path is invalid on this graph and is recorded with its failure reasons.
+
+Task 110 adds explicit links to each new pipeline report. Follow
+`provenance.query_links` from an answer ID to an ordered path of retrieved
+fact IDs. Look up each fact in `fact_extraction_indices`, then use the
+zero-based index to find its extraction record and source link. The
+`source_documents` index includes the local input path and any original
+article or document ID. Exact matches for a generated explanation's claims
+link separately to retrieved facts. Unmatched claims have a `null` link.
+Answer witnesses show that the retrieved graph supports the answer.
+
+```sh
+python -m src.pipeline_provenance \
+  --report outputs/experiments/task110_answer_provenance/report.json \
+  --ingestion-config tests/fixtures/heterogeneous_ingestion/ingestion.json
+```
+
+Generate the report using the Task 109 command with the Task 110 output path.
+Omit `--ingestion-config` to validate the saved graph, retrieval, and links
+without reopening the original source files. With the config, the validator
+also replays ingestion to verify the extraction records against those files.
+
+Task 111 evaluates controlled extraction noise with a fixed checkpoint and
+five questions from the mixed-source fixture. A seeded ordering selects
+nested groups of facts at 0%, 25%, 50%, 75%, and 100% noise. Each intervention
+either drops the selected facts or moves their dates forward by seven days.
+All source records for a selected fact receive the same edit. Answer labels
+and the graph used to grade explanation claims stay fixed.
+
+```sh
+pilot=outputs/experiments/task46_icews14_preprocessing/input_artifacts
+fixture=tests/fixtures/heterogeneous_ingestion
+python -m src.evaluation.extraction_noise --ingestion-config "$fixture/ingestion.json" \
+  --questions "$fixture/noise_questions.json" \
+  --comparison outputs/experiments/task103_checkpoint_comparison/comparison.json \
+  --training-facts "$pilot/processed/facts.json" --training-questions "$pilot/splits/train.json" \
+  --output outputs/experiments/task111_extraction_noise/report.json
+```
+
+SELR answer exact match was 100%, 80%, 60%, 20%, and 0% under both noise
+conditions. The date shifts moved the affected facts beyond their test
+cutoffs, producing the same candidate loss as deletion on this fixture.
+SELR's generated explanations had 0% complete-path validity at every level,
+including the clean condition. The graph-path control's complete-path
+validity fell from 100% to 0%, tracking the loss of valid evidence.
+
+Task 112 benchmarks the same ingestion and QA code used by the pipeline.
+Each run processes five sources, four facts, and two questions. One question
+has a final-hop candidate, so only that question runs reasoning and explanation.
+
+```sh
+pilot=outputs/experiments/task46_icews14_preprocessing/input_artifacts
+fixture=tests/fixtures/heterogeneous_ingestion
+python -m src.evaluation.pipeline_benchmark --ingestion-config "$fixture/ingestion.json" \
+  --questions "$fixture/questions.json" \
+  --comparison outputs/experiments/task103_checkpoint_comparison/comparison.json \
+  --training-facts "$pilot/processed/facts.json" --training-questions "$pilot/splits/train.json" \
+  --output outputs/experiments/task112_pipeline_benchmark/report.json
+```
+
+The default uses five warmups, 25 timed CPU runs, and a separate Python heap
+tracing pass. Stage latency sums its calls within a run. The memory report
+includes a per-stage Python allocation peak and a process-wide RSS high-water
+mark covering checkpoint loading and warmup. Native PyTorch allocations
+contribute to the process measurement. Checkpoint loading, provenance replay,
+and report export sit outside the latency timings. On the local Apple Silicon
+run, median pipeline latency was 1.80 ms for this fixture.
+
+Task 113 runs four single-stage ablations on the same five questions and
+fixed checkpoint. It removes the earliest fact's extraction records,
+reduces retrieval to one edge, bypasses recurrent SELR reasoning while
+retaining the bottleneck and both heads, or disables explanation generation.
+
+```sh
+pilot=outputs/experiments/task46_icews14_preprocessing/input_artifacts
+fixture=tests/fixtures/heterogeneous_ingestion
+python -m src.evaluation.pipeline_ablations --ingestion-config "$fixture/ingestion.json" \
+  --questions "$fixture/noise_questions.json" \
+  --comparison outputs/experiments/task103_checkpoint_comparison/comparison.json \
+  --training-facts "$pilot/processed/facts.json" --training-questions "$pilot/splits/train.json" \
+  --output outputs/experiments/task113_pipeline_ablations/report.json
+```
+
+Answer exact match fell from 100% to 60% after removing the fact and to 80%
+with the one-edge retrieval budget. Bypassing recurrent reasoning preserved
+the answer sets but changed all five explanation texts and yielded no end
+token in any of them. Disabled explanation generation preserved the answer
+predictions and candidate scores. The baseline produced zero valid paths,
+so the case-level report also tracks changes in text and generation status.
+
+### Phase 11 fresh-environment reproduction
+
+Task 114 provides a self-contained CPU example in
+[`examples/reproduction/`](examples/reproduction/). It trains a tiny answer-only
+checkpoint and explanation decoder on synthetic structured facts, ingests
+three held-out source files, and runs retrieval, inference, and provenance
+validation. The default protocol pins seed 114 and both training budgets.
+This example can run without the earlier ICEWS14 data or checkpoints.
+
+From the repository root on macOS with Python 3.11 installed:
+
+```sh
+repro_env=$(mktemp -d)
+python3.11 -m venv "$repro_env/venv"
+repro_python="$repro_env/venv/bin/python"
+"$repro_python" -m pip install -r requirements-reproducibility.txt
+
+out=outputs/experiments/task114_reproduction
+"$repro_python" -m src.evaluation.reproduce_source_qa run --output-dir "$out"
+"$repro_python" -m src.evaluation.reproduce_source_qa verify --output-dir "$out"
+"$repro_python" -m src.evaluation.reproduce_source_qa render \
+  --metrics "$out/metrics.json" --output "$out/checks.regenerated.svg"
+cmp "$out/checks.svg" "$out/checks.regenerated.svg"
+```
+
+Choose a new or empty output directory for each `run`. The manifest records
+dependency versions and checksums for source inputs, checkpoints, predictions,
+metrics, and the figure. Verification checks those hashes and reconstructs
+the answer-to-source links. The documented run was verified in a fresh
+Python 3.11.9 environment on Apple Silicon.
+
+Both answers pass on the bundled example. The explanation for the known
+two-hop path passes; the explanation for the novel contact relation fails.
+The source files are held out from training. The successful path repeats
+training facts, and the contact fact originates only in the held-out sources.
+
 ## Phase 6 pre-test freeze
 
 Task 67 freezes the Task 64 hard-synthetic split and the Task 66 paired

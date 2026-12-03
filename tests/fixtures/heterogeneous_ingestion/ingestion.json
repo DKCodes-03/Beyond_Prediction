@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {"path": "minutes.md"},
+    {"path": "article.json", "source_type": "news"},
+    {"path": "extracted.txt", "source_type": "extracted_text", "original_source_id": "example:report-pdf"},
+    {"path": "events.json"},
+    {"path": "events.csv"}
+  ],
+  "entity_catalog": {
+    "northport": ["Northport Council"],
+    "riverdale": ["Riverdale Council"],
+    "cedar": ["Cedar County"],
+    "elm": ["Elm Board"],
+    "harbor": ["Harbor Authority"]
+  },
+  "allow_generated_entities": false,
+  "on_failure": "fail"
+}

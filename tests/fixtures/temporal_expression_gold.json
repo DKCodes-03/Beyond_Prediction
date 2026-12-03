@@ -1,0 +1,55 @@
+[
+  {
+    "id": "explicit-multiple",
+    "text": "The council met on 2024-02-29, June 12, 2024, and 1 July 2024.",
+    "dates": [["2024-02-29", "2024-02-29"], ["June 12, 2024", "2024-06-12"], ["1 July 2024", "2024-07-01"]]
+  },
+  {
+    "id": "relative-leap-day",
+    "text": "Yesterday, today, and tomorrow.",
+    "anchor_date": "2024-03-01",
+    "dates": [["Yesterday", "2024-02-29"], ["today", "2024-03-01"], ["tomorrow", "2024-03-02"]]
+  },
+  {
+    "id": "relative-year-rollover",
+    "text": "They met 2 days ago, and will meet again in 3 days.",
+    "anchor_date": "2025-01-01",
+    "dates": [["2 days ago", "2024-12-30"], ["in 3 days", "2025-01-04"]]
+  },
+  {
+    "id": "long-relative-forms",
+    "text": "The day before yesterday and the day after tomorrow.",
+    "anchor_date": "2024-01-01",
+    "dates": [["day before yesterday", "2023-12-30"], ["day after tomorrow", "2024-01-03"]]
+  },
+  {
+    "id": "mixed-invalid-date",
+    "text": "Records cite 2023-02-29, April 31, 2024, and 2024-04-30.",
+    "dates": [["2024-04-30", "2024-04-30"]],
+    "failures": ["invalid_date", "invalid_date"]
+  },
+  {
+    "id": "missing-anchor",
+    "text": "The board met yesterday.",
+    "dates": [],
+    "failures": ["missing_anchor_date"]
+  },
+  {
+    "id": "relative-overflow",
+    "text": "Check again tomorrow.",
+    "anchor_date": "9999-12-31",
+    "dates": [],
+    "failures": ["relative_date_out_of_range"]
+  },
+  {
+    "id": "no-expression",
+    "text": "The meeting was recorded.",
+    "dates": []
+  },
+  {
+    "id": "unsupported-word-number",
+    "text": "They met two days ago.",
+    "anchor_date": "2025-01-01",
+    "dates": [["two days ago", "2024-12-30"]]
+  }
+]

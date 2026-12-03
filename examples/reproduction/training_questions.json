@@ -1,0 +1,16 @@
+[
+  {
+    "qa_id":"train-path","split":"train",
+    "question":"Which entity follows Northport through met then visited by June 13?",
+    "seed_entity_ids":["northport"],"relation_sequence":["met","visited"],
+    "temporal_constraint":{"operator":"on_or_before","cutoff_date":"2024-06-13"},
+    "accepted_answer_ids":["cedar"],"provenance":{"source":"synthetic_demo_training"}
+  },
+  {
+    "qa_id":"validation-path","split":"validation",
+    "question":"Starting from Northport, which council visit is reachable by June 13?",
+    "seed_entity_ids":["northport"],"relation_sequence":["met","visited"],
+    "temporal_constraint":{"operator":"on_or_before","cutoff_date":"2024-06-13"},
+    "accepted_answer_ids":["cedar"],"provenance":{"source":"synthetic_demo_validation"}
+  }
+]

@@ -17,6 +17,10 @@ from torch.utils.data import DataLoader, Dataset
 
 from src.encoder.graph_encoder import GraphQuestionEncoder
 from src.encoder.node_embeddings import build_encoder_vocabulary
+from src.evaluation.checkpoint_explanation_metrics import (
+    exact_paired_p_value,
+    score_checkpoint_explanations,
+)
 from src.evaluation.metrics import compute_answer_metrics, normalize_answer_ids
 from src.graph.graph_builder import build_temporal_graph
 from src.graph.graph_utils import canonical_id
@@ -116,6 +120,7 @@ def run_explanation_comparison(
     output_dir: str | Path,
     seed: int = 17,
     explanation_loss_weight: float = 0.5,
+    score_explanations: bool = False,
 ) -> dict[str, Any]:
     """Train explanation stage two and compare both checkpoints on test once."""
     _validate_inputs(facts, splits, input_hashes)
@@ -334,6 +339,46 @@ def run_explanation_comparison(
             "failures": "failures.json",
         },
     }
+    if score_explanations:
+        generated = _generate_explanations(
+            stage_two_model, test_batches, training["device"], target_vocabulary,
+        )
+        before_explanations, before_rows = score_checkpoint_explanations(
+            graph, splits["test"], None
+        )
+        after_explanations, after_rows = score_checkpoint_explanations(
+            graph, splits["test"], generated
+        )
+        _write_json(destination / "before_explanations.json", before_rows)
+        _write_json(destination / "after_explanations.json", after_rows)
+        _write_json(destination / "explanation_vocabulary.json", target_vocabulary)
+        result["schema_version"] = 1
+        result["checkpoint_sha256"] = {
+            "answer_only": hashlib.sha256(Path(answer_checkpoint).read_bytes()).hexdigest(),
+            "answer_plus_explanation": hashlib.sha256(
+                Path(training_result.best_checkpoint).read_bytes()
+            ).hexdigest(),
+        }
+        result["explanation_comparison"] = {
+            "target_policy": "One reference per QA, targeting its first sorted accepted answer.",
+            "answer_only": before_explanations,
+            "answer_plus_explanation": after_explanations,
+            "valid_path_delta": (
+                after_explanations["supporting_path_validity"]
+                - before_explanations["supporting_path_validity"]
+            ),
+        }
+        result["answer_exact_match_statistics"] = {
+            "method": "exact two-sided McNemar test, paired by QA within one seed",
+            "improved": summary["improved_count"],
+            "regressed": summary["regression_count"],
+            "p_value": exact_paired_p_value(summary["improved_count"], summary["regression_count"]),
+        }
+        result["artifacts"].update({
+            "before_explanations": "before_explanations.json",
+            "after_explanations": "after_explanations.json",
+            "explanation_vocabulary": "explanation_vocabulary.json",
+        })
     _write_json(result_path, result)
     return result
 
@@ -481,6 +526,40 @@ def _predict_answers(
     return predictions
 
 
+@torch.inference_mode()
+def _generate_explanations(
+    model: SELRAnswerModel,
+    batches: DataLoader,
+    configured_device: str,
+    vocabulary: Mapping[str, int],
+) -> dict[str, dict[str, Any]]:
+    device = _resolve_device(configured_device)
+    model.to(device).eval()
+    decoder = model.explanation_decoder
+    if decoder is None:
+        raise ValueError("checkpoint must have an active explanation decoder")
+    tokens_by_id = {token_id: token for token, token_id in vocabulary.items()}
+    eos = vocabulary["<eos>"]
+    outputs = {}
+    for batch in batches:
+        states, mask = model._reason({
+            field: batch[field].to(device)
+            for field in ("encoder_memory", "encoder_memory_mask")
+        })
+        generated = decoder.generate(states, mask, vocabulary["<bos>"], eos)
+        for qa_id, row in zip(batch["qa_ids"], generated.tolist(), strict=True):
+            token_ids = row[1:]
+            ended = eos in token_ids
+            if ended:
+                token_ids = token_ids[:token_ids.index(eos)]
+            outputs[qa_id] = {
+                "token_ids": token_ids,
+                "text": " ".join(tokens_by_id[token_id] for token_id in token_ids),
+                "ended_with_eos": ended,
+            }
+    return outputs
+
+
 def _prediction_map(
     predictions: Sequence[Mapping[str, Any]],
 ) -> dict[str, tuple[str, ...]]:
@@ -597,6 +676,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--explanation-loss-weight", type=float, default=0.5)
+    parser.add_argument("--score-explanations", action="store_true")
     args = parser.parse_args(argv)
 
     paths = {
@@ -620,6 +700,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         output_dir=args.output_dir,
         seed=args.seed,
         explanation_loss_weight=args.explanation_loss_weight,
+        score_explanations=args.score_explanations,
     )
     print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
     return 0

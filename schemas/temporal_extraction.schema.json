@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Temporal event extraction record v1",
+  "description": "One directed, dated event extracted from an identifiable source record.",
+  "type": "object",
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "subject": {"$ref": "#/$defs/entity_mention"},
+    "relation": {"$ref": "#/$defs/relation_mention"},
+    "object": {"$ref": "#/$defs/entity_mention"},
+    "timestamp": {"$ref": "#/$defs/timestamp"},
+    "provenance": {"$ref": "#/$defs/provenance"},
+    "confidence": {
+      "type": ["number", "null"],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Extractor-assigned confidence in the whole record on a scale of 0 to 1. Null indicates no score was assigned."
+    }
+  },
+  "required": ["schema_version", "subject", "relation", "object", "timestamp", "provenance", "confidence"],
+  "additionalProperties": false,
+  "$defs": {
+    "nonblank": {"type": "string", "pattern": "\\S"},
+    "date": {"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "entity_mention": {
+      "type": "object",
+      "properties": {
+        "text": {"$ref": "#/$defs/nonblank"},
+        "entity_id": {"$ref": "#/$defs/nonblank"}
+      },
+      "required": ["text"],
+      "additionalProperties": false
+    },
+    "relation_mention": {
+      "type": "object",
+      "properties": {
+        "text": {"$ref": "#/$defs/nonblank"},
+        "relation_id": {"$ref": "#/$defs/nonblank"}
+      },
+      "required": ["text"],
+      "additionalProperties": false
+    },
+    "timestamp": {
+      "type": "object",
+      "properties": {
+        "text": {"$ref": "#/$defs/nonblank"},
+        "date": {"$ref": "#/$defs/date"},
+        "kind": {"enum": ["explicit", "relative"]},
+        "anchor_date": {"$ref": "#/$defs/date"}
+      },
+      "required": ["text", "date", "kind"],
+      "additionalProperties": false,
+      "if": {"properties": {"kind": {"const": "relative"}}, "required": ["kind"]},
+      "then": {"required": ["anchor_date"]},
+      "else": {"not": {"required": ["anchor_date"]}}
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "source_id": {"$ref": "#/$defs/nonblank"},
+        "source_type": {"enum": ["txt", "json", "csv", "document", "news", "extracted_text"]},
+        "original_source_id": {
+          "$ref": "#/$defs/nonblank",
+          "description": "Identity of the original article or document represented by this local input."
+        },
+        "publication_date": {"$ref": "#/$defs/date"},
+        "locator": {
+          "$ref": "#/$defs/nonblank",
+          "description": "Location within the identified source, such as a line, row, JSON path, or page and paragraph."
+        },
+        "excerpt": {"$ref": "#/$defs/nonblank"}
+      },
+      "required": ["source_id", "source_type", "locator"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"source_type": {"enum": ["news", "extracted_text"]}}},
+          "then": {"required": ["original_source_id", "excerpt"]}
+        },
+        {
+          "if": {"properties": {"source_type": {"const": "news"}}},
+          "then": {"required": ["publication_date"]},
+          "else": {"not": {"required": ["publication_date"]}}
+        }
+      ]
+    }
+  }
+}

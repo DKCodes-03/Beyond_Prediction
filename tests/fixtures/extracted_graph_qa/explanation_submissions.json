@@ -1,0 +1,30 @@
+[
+  {
+    "qa_id": "exact_cutoff",
+    "answer_id": "water",
+    "supporting_path": [
+      {"subject_id": "northport", "relation_id": "contacted", "object_id": "water", "timestamp": "2024-06-08"}
+    ]
+  },
+  {
+    "qa_id": "partial_meeting_list",
+    "answer_id": "oak",
+    "supporting_path": [
+      {"subject_id": "northport", "relation_id": "met", "object_id": "oak", "timestamp": "2024-06-11"}
+    ]
+  },
+  {
+    "qa_id": "partial_meeting_list",
+    "answer_id": "riverdale",
+    "supporting_path": [
+      {"subject_id": "northport", "relation_id": "met", "object_id": "riverdale", "timestamp": "2024-06-12"}
+    ]
+  },
+  {
+    "qa_id": "premature_contact",
+    "answer_id": "water",
+    "supporting_path": [
+      {"subject_id": "northport", "relation_id": "contacted", "object_id": "harbor", "timestamp": "2024-06-20"}
+    ]
+  }
+]

@@ -1,0 +1,43 @@
+{
+  "catalog": {
+    "northport_council": ["Northport Council", "NPC", "Council"],
+    "riverdale_council": ["Riverdale Council", "RDC", "Council"]
+  },
+  "mentions": [
+    {
+      "text": "Northport Council", "role": "subject",
+      "provenance": {"source_id": "example:minutes", "source_type": "document", "locator": "paragraph:1"},
+      "expected_entity_id": "northport_council"
+    },
+    {
+      "text": "NPC", "role": "object",
+      "provenance": {"source_id": "example:events", "source_type": "csv", "locator": "record:1"},
+      "expected_entity_id": "northport_council"
+    },
+    {
+      "text": "ＮＯＲＴＨＰＯＲＴ   council", "role": "subject",
+      "provenance": {"source_id": "example:notes", "source_type": "txt", "locator": "line:3"},
+      "expected_entity_id": "northport_council"
+    },
+    {
+      "text": "Riverdale Council", "role": "object",
+      "provenance": {"source_id": "example:minutes", "source_type": "document", "locator": "paragraph:1"},
+      "expected_entity_id": "riverdale_council"
+    },
+    {
+      "text": "rdc", "role": "subject",
+      "provenance": {"source_id": "example:events", "source_type": "csv", "locator": "record:2"},
+      "expected_entity_id": "riverdale_council"
+    },
+    {
+      "text": "Council", "role": "object",
+      "provenance": {"source_id": "example:events", "source_type": "csv", "locator": "record:2"},
+      "expected_entity_id": null
+    },
+    {
+      "text": "the Northport municipal council", "role": "subject",
+      "provenance": {"source_id": "example:manually-annotated-bulletin", "source_type": "document", "locator": "paragraph:4"},
+      "expected_entity_id": "northport_council"
+    }
+  ]
+}

@@ -172,7 +172,7 @@ extract_temporal_facts = extract_temporal_facts_from_text
 load_text_facts = load_txt_facts
 
 
-def _parse_text_record(line: str) -> dict[str, Any] | Sequence[Any] | None:
+def _parse_text_record(line: str) -> dict[str, Any] | None:
     if line.startswith("{"):
         try:
             record = json.loads(line)
