@@ -157,11 +157,14 @@ With Python 3.11 available, create and activate a local virtual environment in
 PowerShell, then install the pinned packages:
 
 ```powershell
-py -3.11 -m venv .venv
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
+
+If `python` does not point to Python 3.11, create the environment with
+`py -3.11 -m venv .venv` instead.
 
 Alternatively, create the Conda environment from the repository root:
 
@@ -169,6 +172,44 @@ Alternatively, create the Conda environment from the repository root:
 conda env create -f environment.yml
 conda activate beyond-prediction
 ```
+
+## Interactive temporal QA demonstration
+
+The local interface uses the same FastAPI process as the inference API. From
+the repository root, start it with:
+
+```powershell
+python -m uvicorn src.inference.service:create_app --factory --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000/`. The interface lists only datasets, graph
+versions, and trusted checkpoints advertised by `/api/capabilities`. Submit a
+prepared QA record ID, or provide a question for display plus structured seed
+entity IDs, ordered relation IDs, and a temporal cutoff. The interface does
+not parse arbitrary natural-language questions into retrieval inputs.
+
+## Deployment verification and release package
+
+Task 124 verifies the setup, smoke-checkpoint loading, demo entry point, and
+configuration/artifact provenance:
+
+```powershell
+python -m src.evaluation.deployment
+python -m src.evaluation.deployment --skip-smoke-test
+```
+
+The default command writes
+`outputs/experiments/task124_deployment/deployment_report.json` and a Markdown
+sidecar, then archives redistributable source/configuration/artifact files to
+`outputs/releases/beyond_prediction_task124.zip`. The archive manifest records
+the ZIP SHA-256 and excluded restricted paths.
+
+The release package excludes `data/raw/`, `checkpoints/`, and all PyTorch/model
+checkpoint suffixes (`.pt`, `.pth`, `.ckpt`, `.safetensors`, `.bin`). ICEWS14
+source data is restricted to research/education and is not redistributable
+under Harvard Dataverse terms. Only use trusted, locally generated checkpoints
+through the configured inference service; do not upload checkpoints or accept
+arbitrary checkpoint paths.
 
 For the analysis and exploration notebooks, install the notebook dependencies
 in the same environment:

@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Beyond Prediction - Temporal QA</title>
+    <link rel="stylesheet" href="/static/styles.css">
+    <script type="module" src="/static/app.mjs"></script>
+  </head>
+  <body>
+    <main>
+      <header class="page-header">
+        <p class="eyebrow">Beyond Prediction</p>
+        <h1>Temporal question answering</h1>
+        <p>
+          Submit a prepared QA record or provide the structured retrieval
+          inputs. Question text is displayed but is not parsed into entities
+          or relations.
+          Results include an interactive evidence graph, timestamped relations,
+          temporal reasoning paths, generated explanations, retrieval
+          diagnostics, retrieval limits, and visible provenance.
+        </p>
+      </header>
+
+      <section class="panel" aria-labelledby="query-heading">
+        <h2 id="query-heading">Submit a question</h2>
+        <form id="query-form">
+          <div class="field-grid">
+            <label>
+              Dataset
+              <select id="dataset-id" name="dataset_id" required></select>
+            </label>
+            <label>
+              Graph version
+              <select id="graph-version" name="graph_version" required></select>
+            </label>
+            <label class="wide">
+              Baseline or single trusted checkpoint
+              <select id="checkpoint-id" name="checkpoint_id" required></select>
+            </label>
+            <label class="wide">
+              SELR comparison checkpoint <span class="optional">(optional; side-by-side comparison)</span>
+              <select id="comparison-checkpoint-id" name="comparison_checkpoint_id">
+                <option value="">No side-by-side comparison</option>
+              </select>
+            </label>
+            <label class="wide">
+              Question
+              <textarea
+                id="question"
+                name="question"
+                rows="2"
+                required
+                placeholder="Enter a question to display with this query"
+              ></textarea>
+            </label>
+            <label class="wide">
+              Prepared QA record ID <span class="optional">(optional)</span>
+              <input
+                id="qa-record-id"
+                name="qa_record_id"
+                autocomplete="off"
+                placeholder="Use a record's seed, relations, and default cutoff"
+              >
+            </label>
+            <label>
+              Temporal cutoff <span class="optional">(YYYY-MM-DD)</span>
+              <input id="temporal-cutoff" name="temporal_cutoff" type="date">
+            </label>
+            <label class="wide">
+              Seed entity IDs <span class="optional">(comma or newline separated)</span>
+              <textarea
+                id="seed-entity-ids"
+                name="seed_entity_ids"
+                rows="2"
+                placeholder="entity:US"
+              ></textarea>
+            </label>
+            <label class="wide">
+              Ordered relation IDs <span class="optional">(comma or newline separated)</span>
+              <textarea
+                id="relation-sequence"
+                name="relation_sequence"
+                rows="2"
+                placeholder="rel:cooperates, rel:trades"
+              ></textarea>
+            </label>
+          </div>
+          <p class="help">
+            Without a prepared QA record, provide a cutoff, at least one seed
+            entity, and an ordered relation sequence. A supplied cutoff
+            overrides a prepared record's cutoff.
+          </p>
+          <div class="actions">
+            <button id="submit-button" type="submit" disabled>Submit question</button>
+            <p id="capability-status" class="muted" role="status">Loading available datasets and checkpoints…</p>
+          </div>
+        </form>
+      </section>
+
+      <section id="response-panel" class="panel" aria-labelledby="response-heading" hidden>
+        <h2 id="response-heading">Response</h2>
+        <p id="request-status" role="status"></p>
+        <div id="response-content"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="failure-heading">
+        <h2 id="failure-heading">Representative failure cases</h2>
+        <p id="failure-status" class="muted" role="status">Loading failure cases…</p>
+        <div id="failure-cases"></div>
+      </section>
+
+      <noscript>This interface requires JavaScript to submit questions.</noscript>
+    </main>
+  </body>
+</html>
