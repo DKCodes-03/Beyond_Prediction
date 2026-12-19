@@ -1,6 +1,39 @@
 # Beyond_Prediction
 Beyond Prediction: Exploring Knowledge Graphs and Latent Reasoning in AI
 
+## Project assets and report evaluation
+
+- **Training code:** the complete training implementation is in
+  [`src/training/`](src/training/), including the
+  [SELR entry point](src/training/train_selr.py),
+  [baseline entry point](src/training/train_baseline.py), and shared
+  [training routines](src/training/trainer.py). The
+  [SELR training instructions](#selr-training-entry-point) describe inputs,
+  configuration, and checkpoint output.
+- **Trained report checkpoints:** 30 synthetic-study checkpoints (12 Phase 6
+  and 18 expanded-oracle) are packaged in
+  [`reproduction/phase6/artifacts.zip`](reproduction/phase6/artifacts.zip).
+  The [reproduction guide](reproduction/phase6/README.md) lists their archive
+  paths and explains how to verify and extract them for replay. ICEWS14 pilot
+  checkpoints are not included; train them locally using the instructions
+  above because the underlying data and derived artifacts are restricted.
+- **Dataset:** acquire the pinned
+  [ICEWS14 TFLEX dataset on Hugging Face](https://huggingface.co/datasets/linxy/ICEWS14)
+  at the revision in [`configs/dataset_config.yaml`](configs/dataset_config.yaml).
+  Review the [Harvard Dataverse source and terms](https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/28075)
+  before use; see [dataset acquisition and provenance](#icews14-acquisition-and-provenance)
+  for licensing and setup details. Do not redistribute the underlying data.
+- **Small-test-set evaluation notebook:** open
+  [`notebooks/report_results_evaluation.ipynb`](notebooks/report_results_evaluation.ipynb)
+  with the Python 3.11 environment, install dependencies with
+  `python -m pip install -r requirements.txt -r requirements-notebooks.txt`,
+  and run all cells from the repository root or `notebooks/`. It verifies the
+  report archive and recomputes metrics over 48 saved runs on the 54-question
+  synthetic held-out set; it evaluates archived predictions rather than
+  running inference or retraining. The archived results and checkpoints are
+  available in the linked Phase 6 package. For live web inference, follow the
+  [interactive demo instructions](#interactive-temporal-qa-demonstration).
+
 ## Status
 
 The ICEWS14 structured source loader, temporal fact preprocessing,
