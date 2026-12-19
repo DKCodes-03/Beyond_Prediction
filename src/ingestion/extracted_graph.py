@@ -2,7 +2,7 @@
 
 import json
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ class ExtractionSource:
     source_type: str | None = None
     anchor_date: str | None = None
     original_source_id: str | None = None
+    source_name: str | None = None
 
 
 @dataclass
@@ -46,6 +47,7 @@ def extract_source_records(
     *,
     catalog: Mapping[str, Sequence[str]],
     allow_generated_entities: bool = True,
+    event_extractor: Callable[[ExtractionSource], dict[str, list[dict[str, Any]]]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Resolve source event candidates into point-dated extraction records."""
     dated_events = []
@@ -53,11 +55,24 @@ def extract_source_records(
     for source in sources:
         if source.anchor_date is not None:
             normalize_date(source.anchor_date, "anchor_date")
-        report = extract_canonical_events(
-            source.path, source_type=source.source_type, original_source_id=source.original_source_id,
+        report = (
+            event_extractor(source)
+            if event_extractor is not None
+            else extract_canonical_events(
+                source.path,
+                source_type=source.source_type,
+                original_source_id=source.original_source_id,
+                source_name=source.source_name,
+            )
         )
         failures.extend(
-            {"source_id": str(source.path), "stage": "event", **failure}
+            {
+                "source_id": str(source.path),
+                "source_name": source.source_name,
+                "source_type": source.source_type,
+                "stage": "event",
+                **failure,
+            }
             for failure in report["failures"]
         )
         for event in report["events"]:
@@ -110,7 +125,15 @@ def extract_source_records(
                     "reason": "uncataloged_entity", "roles": uncataloged,
                 })
                 continue
-
+        resolution_scores = (
+            subject["status"], object_link["status"]
+        )
+        if all(status == "catalog_match" for status in resolution_scores):
+            confidence = 1.0
+        elif all(status == "generated_id" for status in resolution_scores):
+            confidence = 0.75
+        else:
+            confidence = 0.875
         records.append({
             "schema_version": 1,
             "subject": {"text": subject["text"], "entity_id": subject["entity_id"]},
@@ -118,7 +141,7 @@ def extract_source_records(
             "object": {"text": object_link["text"], "entity_id": object_link["entity_id"]},
             "timestamp": timestamp,
             "provenance": provenance,
-            "confidence": None,
+            "confidence": confidence,
         })
     return records, failures
 
@@ -164,6 +187,13 @@ def _event_timestamp(
         return None, "unsupported_interval"
     text = event.get("timestamp_text")
     if not text:
+        if anchor_date is not None:
+            return {
+                "text": anchor_date,
+                "kind": "document_anchor",
+                "date": normalize_date(anchor_date, "anchor_date"),
+                "anchor_date": anchor_date,
+            }, None
         return None, "missing_timestamp"
     report = extract_temporal_expressions(text, anchor_date=anchor_date)
     entries = report["expressions"]

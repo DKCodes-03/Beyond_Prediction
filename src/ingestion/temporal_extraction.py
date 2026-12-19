@@ -32,7 +32,34 @@ _RELATIVE_DAYS = {
     "tomorrow": 1,
     "day after tomorrow": 2,
 }
-_DAY_OFFSET = re.compile(r"(?:(?P<ago>[0-9]+) days? ago|in (?P<ahead>[0-9]+) days?)")
+_NUMBER_WORDS = {
+    **dict(zip(
+        ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"),
+        range(10),
+        strict=True,
+    )),
+    **dict(zip(
+        ("ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+         "seventeen", "eighteen", "nineteen"),
+        range(10, 20),
+        strict=True,
+    )),
+    **dict(zip(
+        ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"),
+        range(20, 100, 10),
+        strict=True,
+    )),
+}
+_SMALL_NUMBER_WORD = (
+    r"(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)"
+)
+_TENS_NUMBER_WORD = r"(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
+_DAY_COUNT = rf"(?:[0-9]+|a|an|{_SMALL_NUMBER_WORD}|{_TENS_NUMBER_WORD}(?:[- ]{_SMALL_NUMBER_WORD})?)"
+_DAY_OFFSET = re.compile(
+    rf"(?:(?P<ago>{_DAY_COUNT}) days? ago|in (?P<ahead>{_DAY_COUNT}) days?)",
+    re.IGNORECASE,
+)
 _EXPRESSION = re.compile(
     rf"(?<!\w)(?:"
     rf"(?P<iso>[0-9]{{4}}-[0-9]{{1,2}}-[0-9]{{1,2}})(?![-/][0-9])"
@@ -59,10 +86,22 @@ def _explicit_date(match: re.Match[str]) -> date:
 
 def _relative_offset(match: re.Match[str]) -> int:
     if match["ago"] is not None:
-        return -int(match["ago"])
+        return -_day_count(match["ago"])
     if match["ahead"] is not None:
-        return int(match["ahead"])
+        return _day_count(match["ahead"])
     return _RELATIVE_DAYS[match["relative"].casefold()]
+
+
+def _day_count(value: str) -> int:
+    normalized = value.casefold().replace("-", " ")
+    if normalized.isdecimal():
+        return int(normalized)
+    if normalized in ("a", "an"):
+        return 1
+    words = normalized.split()
+    if len(words) == 1:
+        return _NUMBER_WORDS[words[0]]
+    return _NUMBER_WORDS[words[0]] + _NUMBER_WORDS[words[1]]
 
 
 def extract_temporal_expressions(

@@ -25,12 +25,42 @@ _STAGES = ("extraction", "graph_construction", "retrieval", "reasoning", "explan
 
 def _process_peak_rss() -> int | None:
     system = platform.system()
-    if system not in ("Darwin", "Linux"):
-        return None
-    import resource
+    if system == "Windows":
+        try:
+            import ctypes
+            from ctypes import wintypes
 
-    value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return int(value * (1024 if system == "Linux" else 1))
+            class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+                _fields_ = [
+                    ("cb", wintypes.DWORD),
+                    ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            counters = PROCESS_MEMORY_COUNTERS()
+            counters.cb = ctypes.sizeof(counters)
+            process = ctypes.windll.kernel32.GetCurrentProcess()
+            if ctypes.windll.psapi.GetProcessMemoryInfo(
+                process,
+                ctypes.byref(counters),
+                counters.cb,
+            ):
+                return int(counters.PeakWorkingSetSize)
+        except (AttributeError, OSError):
+            return None
+        return None
+    if system in ("Darwin", "Linux"):
+        import resource
+        value = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return int(value * (1024 if system == "Linux" else 1))
+    return None
 
 
 def benchmark_pipeline(
@@ -138,6 +168,16 @@ def benchmark_pipeline(
         },
         "overall_latency": latency(overall),
         "process_peak_rss_bytes": _process_peak_rss(),
+        "cache_statistics": {
+            "available": False,
+            "kind": "runtime_cache",
+            "enabled": False,
+            "hits": 0,
+            "misses": 0,
+            "size": 0,
+            "evictions": 0,
+            "note": "No runtime retrieval cache is enabled in this benchmark.",
+        },
     }
 
 

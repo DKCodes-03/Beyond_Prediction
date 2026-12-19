@@ -8,14 +8,28 @@ from src.ingestion.temporal_extraction import (
 )
 
 
-def test_temporal_gold_evaluation_captures_unsupported_expression():
+def test_temporal_gold_evaluation_normalizes_all_labeled_expressions():
     gold = Path(__file__).parent / "fixtures" / "temporal_expression_gold.json"
     report = evaluate_temporal_extraction(gold)
 
-    assert report["correct_expressions"] == report["predicted_expressions"] == 11
-    assert report["normalization_accuracy"] == pytest.approx(11 / 12)
-    assert report["exact_cases"] == 8
-    assert report["mismatched_case_ids"] == ["unsupported-word-number"]
+    assert report["correct_expressions"] == report["predicted_expressions"] == 12
+    assert report["normalization_accuracy"] == 1.0
+    assert report["exact_cases"] == 9
+    assert report["mismatched_case_ids"] == []
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("two days ago", "2024-12-30"),
+        ("in twenty-one days", "2025-01-22"),
+        ("a day ago", "2024-12-31"),
+    ],
+)
+def test_supports_spelled_day_offsets(expression, expected):
+    report = extract_temporal_expressions(expression, anchor_date="2025-01-01")
+
+    assert report["expressions"][0]["timestamp"]["date"] == expected
 
 
 def test_preserves_source_spans_and_schema_ready_timestamp_fields():

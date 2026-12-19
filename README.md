@@ -22,6 +22,22 @@ supporting-path validity; faithfulness under perturbations remains future work.
 The split directory contains only a Git placeholder; use the generated pilot
 artifacts for reproduction.
 
+For the development-only E11-E13 representability, graph-centric QA and
+projection studies, run:
+
+```sh
+python -m src.evaluation.document_representability_experiments
+```
+
+The report is written to
+`outputs/experiments/document_representability/report.json`. It requires the
+existing development inputs, earlier audit reports, dependency parser and
+document-oracle checkpoint. E11 reviews only 25 of the 119 development
+relation types; its remaining types are explicitly unreviewed. E12 evaluates
+questions generated from the same extracted graphs, not independent document
+QA. E13 does not infer confirmation roles from an untyped binary edge. See
+[project_details.md](project_details.md) for results and limitations.
+
 The original proposal is the long-term vision. The starting scope follows the
 Suggested MVP, using the full modular layout from Suggested MVP File Structure.
 
@@ -103,7 +119,8 @@ JSON/JSONL, CSV, and simple English event clauses in Markdown or Word
 (`.docx`). Use `source_type="document"` with
 `extract_entity_mentions()` to process plain text as document prose. The
 extractor attaches source locations to mentions and logs unsupported records
-or missing roles. Its document rules cover a small set of active-voice clauses.
+or missing roles. Its document rules cover a bounded set of active- and
+passive-voice English event clauses.
 
 Run the hand-labeled fixture evaluation from the repository root.
 
@@ -112,16 +129,16 @@ python -m src.ingestion.entity_extraction tests/fixtures/entity_extraction/gold.
 ```
 
 An exact match requires the same source location, role, and mention text.
-On this fixture the extractor found 15 of 17 mentions with zero false
-positives, yielding 100% precision, 88.24% recall, and 93.75% F1. Both
-misses came from a passive-voice document sentence. The fixture measures
-behavior on these examples and is too small to estimate general performance.
+On this fixture the extractor found all 17 mentions with zero false positives,
+yielding 100% precision, recall, and F1. The fixture measures behavior on
+these examples and is too small to estimate general performance.
 
 Task 93 uses `extract_temporal_expressions()` to normalize date mentions to
 `YYYY-MM-DD` and return their character positions in the source text. Explicit
 dates can use ISO or full English month names with a year. Relative forms
 include yesterday, today, tomorrow, the day before yesterday, the day after
-tomorrow, and numeric day offsets such as `3 days ago` or `in 2 days`. Supply
+tomorrow, and numeric or spelled-out day offsets such as `3 days ago`,
+`two days ago`, or `in twenty-one days`. Supply
 the document's reference date as `anchor_date`; relative dates never default
 to the current date. Recognized dates with invalid values, missing anchors,
 or out-of-range results are reported separately from valid dates.
@@ -130,14 +147,13 @@ or out-of-range results are reported separately from valid dates.
 python -m src.ingestion.temporal_extraction tests/fixtures/temporal_expression_gold.json
 ```
 
-The labeled fixture scored 11 of 12 expression/date pairs (91.67%) and
-matched all expected results and failures in 8 of 9 cases. The missed
-expression uses a spelled-out offset, `two days ago`, outside the current
-rules.
+The labeled fixture scored 12 of 12 expression/date pairs (100%) and matched
+all expected results and failures in all 9 cases. This small fixture does not
+estimate general performance.
 
 Task 94 uses `extract_canonical_events()` to keep event direction, original
-wording, source location, and any available date text. The Phase 9 starter
-inventory has four relation IDs.
+wording, source location, and any available date text. Structured records use
+the four-relation starter inventory below.
 
 | ID | Recognized wording in structured records |
 | --- | --- |
@@ -146,18 +162,23 @@ inventory has four relation IDs.
 | `contacted` | contact, contacted, called |
 | `cooperated_with` | cooperate with, cooperated with |
 
-Structured records also accept the canonical IDs. The document parser
-recognizes the past-tense forms in simple active-voice clauses. The extractor
-reports unsupported record wording, missing relations, unsupported relation
-labels, missing endpoints, and source-read errors separately.
+Structured records also accept the canonical IDs. Narrative sources recognize
+those patterns plus a conservative fallback for explicit entity/verb/entity
+clauses from a bounded verb list. The fallback keeps the surface relation and
+adds its reverse `_by` relation; it uses the document anchor date when the
+clause has no explicit date. This is a rule-based candidate extractor, not
+general open information extraction: unsupported clauses remain failures and
+the fallback must be evaluated on the target documents. Unsupported structured
+relation labels, missing relations or endpoints, and source-read errors remain
+reported separately.
 
 ```sh
 python -m src.ingestion.relation_extraction tests/fixtures/entity_extraction/relation_gold.json
 ```
 
-On the hand-labeled fixture, 8 of 9 source-location and relation-ID pairs
-matched, with zero false positives. Precision was 100%, recall 88.89%, and
-F1 94.12%. The missed event was a passive-voice sentence.
+On the hand-labeled fixture, all 9 source-location and relation-ID pairs
+matched, with zero false positives. Precision, recall, and F1 were 100%.
+This small fixture does not estimate general performance.
 
 Task 95 uses `resolve_entity_mentions()` with a catalog mapping each
 canonical ID to its accepted names and aliases. Matching applies Unicode NFKC
@@ -172,9 +193,10 @@ mention text, role, and provenance for each occurrence.
 python -m src.ingestion.entity_resolution tests/fixtures/entity_resolution_gold.json
 ```
 
-The labeled fixture scored 6 of 7 linkage decisions (85.71%), including the
-expected abstention for an ambiguous alias. The mismatch was a paraphrase
-missing from the alias catalog.
+The labeled fixture scored all 7 linkage decisions (100%), including the
+expected abstention for an ambiguous alias. The catalog explicitly includes
+the documented Northport paraphrase; an alias shared by two IDs remains
+unresolved rather than being linked arbitrarily.
 
 Task 96 combines event extraction, date normalization, and entity
 resolution with the existing directed graph builder.
@@ -194,9 +216,10 @@ print(result.failures)
 Each graph edge uses the canonical point-date fact contract. Duplicate events
 share a stable fact ID, and `evidence_by_fact_id` keeps every contributing
 extraction record and source location. Extraction confidence is `null` because
-the rule-based pipeline supplies no score. Missing or unsupported timestamps,
-date ranges, and ambiguous entity links are reported with their source
-location and excluded from graph construction.
+the rule-based pipeline supplies no score. If a narrative event has no
+explicit timestamp, its source's publication or configured anchor date is used.
+Missing or unsupported timestamps, date ranges, and ambiguous entity links are
+reported with their source location and excluded from graph construction.
 
 Task 97 exports a versioned extraction-quality report with SHA-256 checksums
 for the fixture manifest, labels, and source files.
@@ -208,10 +231,11 @@ python -m src.evaluation.extraction_quality tests/fixtures/extraction_quality_ma
 
 The report keeps entity, relation, timestamp, and linkage scores separate.
 Its graph-level duplicate rate divides the number of accepted records beyond
-the first record per fact by the total number of accepted records. The fixture
-yields three accepted records and two facts, for a duplicate rate of 33.33%.
-All three confidence values are unscored. The confidence histogram only counts
-numeric scores, and the report counts extraction failures by stage and reason.
+the first record per fact by the total number of accepted records. With source
+anchor dates applied to undated records, the fixture yields four accepted
+records and three facts, for a duplicate rate of 25%. All four confidence
+values are scored. The confidence histogram only counts numeric scores, and the
+report counts extraction failures by stage and reason.
 
 Task 98 runs the same questions and cutoffs against a hand-labeled graph and
 an extracted graph. Both runs use deterministic graph traversal so that the
@@ -223,12 +247,12 @@ python -m src.evaluation.extracted_graph_qa tests/fixtures/extracted_graph_qa/ma
 ```
 
 On the five-question diagnostic fixture, exact match was 100% on the gold
-graph and 20% on the extracted graph. The fixture contains wording outside the
-document parser's rules and a deliberately incorrect date in a CSV row.
-Missing events yield a partial answer set, a broken two-hop path, and a missing
-seed. The incorrect date creates an extra answer before the cutoff. The
-export includes paired answers and witness paths, both fact sets, source
-evidence and failures, and a report with input checksums.
+graph and 60% on the extracted graph. The fixture still includes a relation
+outside the supported inventory and a deliberately incorrect date in a CSV
+row. The unsupported event leaves the Cedar-seed question unanswered, and the
+incorrect date creates a spurious answer before the cutoff. The export
+includes paired answers and witness paths, both fact sets, source evidence and
+failures, and a report with input checksums.
 
 ### Phase 10 explanation benchmark
 
@@ -424,8 +448,9 @@ With `on_failure: "continue"`, the pipeline logs and records failures and
 builds the graph from accepted records. With `on_failure: "fail"`, it exports
 the failure ledger and exits with status 1 before building the graph. A run
 with zero accepted records also exits with status 1. The bundled CSV and
-document fixture produces three graph facts and reports three unsupported
-document clauses.
+document fixture produces five graph facts and reports one unsupported
+document clause. It now resolves the labeled passive-voice meeting and visit
+events while preserving explicit failures for the unsupported event wording.
 
 Task 108 adds two source types to the shared ingestion config. The supported
 adapters and provenance locators are:
@@ -469,6 +494,28 @@ python -m src.pipeline \
   --training-facts "$pilot/processed/facts.json" --training-questions "$pilot/splits/train.json" \
   --explain --output outputs/experiments/task109_source_qa/report.json
 ```
+
+The inference UI's pipeline explorer accepts this JSON report. After generating
+it, load the report in the **End-to-end pipeline explorer** to inspect source,
+extraction, graph, retrieval, encoder, SELR, answer, and explanation stages.
+Choose a query from the report to inspect its individual outputs, tensor
+shapes, provenance, and per-stage timing. For a Windows PowerShell example, see
+the explorer's **Generate a Phase 11 report** disclosure.
+
+The checked-in Task 134 reproduction scenario is
+`examples/reproduction/task134_scenario.json`. It identifies the unseen-source
+ingestion config and evaluation questions; the Task 109 pipeline command above
+can use those files to execute and then load the report in the
+**Complete universal-framework workflow** panel. The panel validates stage
+coverage and saves a checksum-protected Task 134 session containing the source
+pipeline, provenance, and model metadata.
+
+When the inference service is started with a deployed SELR runtime, the
+**Execute complete workflow** control runs the checked-in scenario directly
+through `/api/universal-workflow/execute`. The service saves the generated
+session under `outputs/experiments/task134_universal_framework/` with a checksum
+sidecar. Scenario execution and direct report loading remain reproducible, and
+runtime/checkpoint metadata is included in the saved workflow.
 
 Omit `--explain` for answer-only inference. The report includes the graph
 facts, extraction evidence, retrieved fact IDs, candidate scores, and explanation
@@ -542,6 +589,23 @@ mark covering checkpoint loading and warmup. Native PyTorch allocations
 contribute to the process measurement. Checkpoint loading, provenance replay,
 and report export sit outside the latency timings. On the local Apple Silicon
 run, median pipeline latency was 1.80 ms for this fixture.
+
+### Task 133 system benchmark dashboard
+
+The inference dashboard loads
+`outputs/experiments/task112_pipeline_benchmark/report.json` when it is present.
+Otherwise, use the dashboard's report picker to load a Task 112 pipeline
+benchmark JSON artifact. Stored reports provide extraction, graph-construction,
+retrieval, reasoning, and explanation latency, plus the memory, throughput,
+cache, host, and measurement-scope data they contain. The live dashboard action
+measures retrieval on the currently loaded graph; it labels the other stages
+unavailable rather than presenting estimates as measurements.
+
+The dashboard offers separate JSON downloads for a compact benchmark summary
+and a diagnostic report containing host, workload, measurement-scope, model,
+input-checksum, and source-report provenance. The API equivalents are
+`GET /api/system-benchmark/export?format=summary` and
+`GET /api/system-benchmark/export?format=diagnostic`.
 
 Task 113 runs four single-stage ablations on the same five questions and
 fixed checkpoint. It removes the earliest fact's extraction records,
@@ -710,6 +774,14 @@ versions, and trusted checkpoints advertised by `/api/capabilities`. Submit a
 prepared QA record ID, or provide a question for display plus structured seed
 entity IDs, ordered relation IDs, and a temporal cutoff. The interface does
 not parse arbitrary natural-language questions into retrieval inputs.
+
+In the raw-source ingestion workspace, PDF reading requires the declared `pypdf`
+dependency in the server's environment. Image-only PDFs need OCR before upload.
+For prose whose extracted events have no explicit date, set **Document reference
+date** to the source's publication or reference date. It also anchors relative
+dates and never defaults to today. This date applies to every file in an upload;
+upload sources with different reference dates separately. Unsupported clauses and
+other extraction failures remain visible even when a graph is built.
 
 ## Deployment verification and release package
 

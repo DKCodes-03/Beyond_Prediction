@@ -17,11 +17,12 @@ def test_catalog_aliases_merge_and_keep_each_source_location():
 
     by_id = {entity["entity_id"]: entity["mentions"] for entity in result["entities"]}
     merged = by_id["northport_council"]
-    assert len(merged) == 3
+    assert len(merged) == 4
     assert [link["provenance"] for link in merged] == [
-        mention["provenance"] for mention in gold["mentions"][:3]
+        *(mention["provenance"] for mention in gold["mentions"][:3]),
+        gold["mentions"][6]["provenance"],
     ]
-    assert result["duplicate_mentions_merged"] == 3
+    assert result["duplicate_mentions_merged"] == 4
     ambiguous = result["links"][5]
     assert ambiguous["entity_id"] is None
     assert ambiguous["status"] == "ambiguous"
@@ -46,13 +47,13 @@ def test_generated_ids_are_stable_across_extracted_sources_and_input_order():
     assert first["links"][1]["entity_id"] != northport
 
 
-def test_reports_linkage_accuracy_and_missing_catalog_alias():
+def test_reports_linkage_accuracy_for_known_aliases():
     report = evaluate_entity_resolution(_GOLD)
 
-    assert report["correct_decisions"] == 6
-    assert report["decision_accuracy"] == pytest.approx(6 / 7)
-    assert report["status_counts"] == {"catalog_match": 5, "ambiguous": 1, "generated_id": 1}
-    assert report["mismatches"][0]["expected_entity_id"] == "northport_council"
+    assert report["correct_decisions"] == 7
+    assert report["decision_accuracy"] == 1.0
+    assert report["status_counts"] == {"catalog_match": 6, "ambiguous": 1}
+    assert report["mismatches"] == []
 
 
 def test_rejects_missing_provenance_and_reserved_catalog_ids():

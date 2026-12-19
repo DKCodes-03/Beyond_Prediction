@@ -4,6 +4,8 @@
   "entity_catalog": {
     "northport": ["Northport Council", "NPC"],
     "riverdale": ["Riverdale Council"],
+    "oak": ["Oak Council"],
+    "hill": ["Hill Board"],
     "water": ["Water Commission"],
     "harbor": ["Harbor Authority"]
   },

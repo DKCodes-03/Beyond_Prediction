@@ -3,10 +3,11 @@
 import argparse
 import hashlib
 import json
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from time import perf_counter_ns
 from typing import Any
 
 import torch
@@ -23,7 +24,7 @@ from src.graph.temporal_graph import TemporalGraph
 from src.ingestion.artifact_store import _atomic_write
 from src.ingestion.ingestion_pipeline import ingest_sources
 from src.llm.answer_decoder import CandidateAnswerDecoder, CandidateScores
-from src.pipeline_provenance import build_answer_provenance
+from src.pipeline_provenance import build_answer_provenance, build_provenance_drilldown
 from src.retrieval.subgraph_retriever import retrieve_subgraph
 from src.training.trainer import SELRAnswerModel
 from src.utils.seed import set_seed
@@ -37,6 +38,20 @@ class SELRInference:
     max_candidates: int
     explanation_vocabulary: Mapping[str, int] | None = None
     provenance: Mapping[str, Any] | None = None
+
+
+@contextmanager
+def _measure_stage(
+    stage: str,
+    measurements: dict[str, list[float]],
+) -> Generator[None, None, None]:
+    started = perf_counter_ns()
+    try:
+        yield
+    finally:
+        measurements.setdefault(stage, []).append(
+            (perf_counter_ns() - started) / 1_000_000
+        )
 
 
 def _sha256(path: Path) -> str:
@@ -158,6 +173,7 @@ def answer_temporal_queries(
     explain: bool = False,
     stage_scope: Callable[[str], AbstractContextManager[Any]] | None = None,
     use_reasoner: bool = True,
+    include_trace: bool = False,
 ) -> list[dict[str, Any]]:
     """Retrieve and score candidates for unlabeled temporal queries."""
     if not isinstance(queries, (list, tuple)) or not queries:
@@ -181,11 +197,33 @@ def answer_temporal_queries(
         if qa_id in seen:
             raise ValueError(f"duplicate qa_id {qa_id!r}")
         seen.add(qa_id)
+        retrieval_started = perf_counter_ns() if include_trace else None
         with scope("retrieval"):
             retrieved = retrieve_subgraph(
                 graph, query, graph_id=graph_id,
                 settings=runtime.retrieval_settings, retrieval_mode="constrained",
             )
+        trace: dict[str, Any] | None = None
+        if include_trace:
+            assert retrieval_started is not None
+            trace = {
+                "retrieval": {
+                    "status": retrieved["retrieval_status"],
+                    "duration_ms": round(
+                        (perf_counter_ns() - retrieval_started) / 1_000_000,
+                        3,
+                    ),
+                    "fact_count": len(retrieved["facts"]),
+                    "entity_count": len(retrieved["entity_id_map"]),
+                    "candidate_count": len(retrieved["candidate_answer_ids"]),
+                    "settings": dict(retrieved["retrieval_settings"]),
+                },
+                "encoder": {"status": "skipped"},
+                "selr": {"status": "skipped"},
+                "explanation": {
+                    "status": "skipped_no_answer" if explain else "disabled",
+                },
+            }
         candidates = retrieved["candidate_answer_ids"]
         explanation = {"status": "disabled" if not explain else "skipped_no_answer"}
         if not candidates or len(candidates) > runtime.max_candidates:
@@ -199,7 +237,29 @@ def answer_temporal_queries(
             }
         else:
             with scope("reasoning"):
+                encoder_started = perf_counter_ns() if trace is not None else None
                 encoded = runtime.encoder(retrieved)
+                if trace is not None:
+                    assert encoder_started is not None
+                    trace["encoder"] = {
+                        "status": "complete",
+                        "duration_ms": round(
+                            (perf_counter_ns() - encoder_started) / 1_000_000,
+                            3,
+                        ),
+                        "context_embedding_shape": [
+                            int(size) for size in encoded.context_embedding.shape
+                        ],
+                        "node_embeddings_shape": [
+                            int(size) for size in encoded.node_embeddings.shape
+                        ],
+                        "edge_embeddings_shape": [
+                            int(size) for size in encoded.edge_embeddings.shape
+                        ],
+                        "candidate_embeddings_shape": [
+                            int(size) for size in encoded.candidate_embeddings.shape
+                        ],
+                    }
                 memory = torch.cat((
                     encoded.context_embedding.unsqueeze(0), encoded.node_embeddings, encoded.edge_embeddings,
                 )).unsqueeze(0)
@@ -207,6 +267,7 @@ def answer_temporal_queries(
                     "encoder_memory": memory,
                     "encoder_memory_mask": torch.ones(memory.shape[:2], device=memory.device, dtype=torch.bool),
                 }
+                selr_started = perf_counter_ns() if trace is not None else None
                 states, mask = (
                     runtime.model._reason(latent_inputs) if use_reasoner
                     else runtime.model._latent_inputs(latent_inputs)
@@ -215,12 +276,56 @@ def answer_temporal_queries(
                     states, mask, encoded.candidate_embeddings.unsqueeze(0),
                     torch.ones((1, len(candidates)), device=memory.device, dtype=torch.bool),
                 )
+                if trace is not None:
+                    assert selr_started is not None
+                    trace["selr"] = {
+                        "status": "complete",
+                        "duration_ms": round(
+                            (perf_counter_ns() - selr_started) / 1_000_000,
+                            3,
+                        ),
+                        "reasoner_enabled": use_reasoner,
+                        "latent_states_shape": [
+                            int(size) for size in states.shape
+                        ],
+                        "latent_mask_shape": [int(size) for size in mask.shape],
+                        "answer_logits_shape": [int(size) for size in logits.shape],
+                    }
+                answer_started = perf_counter_ns() if trace is not None else None
                 prediction = answer_decoder.decode(
                     CandidateScores(encoded.candidate_ids, logits[0]), qa_id=qa_id, model_variant="selr",
                 )
+                if trace is not None:
+                    assert answer_started is not None
+                    trace["answer"] = {
+                        "status": prediction["status"],
+                        "duration_ms": round(
+                            (perf_counter_ns() - answer_started) / 1_000_000,
+                            3,
+                        ),
+                        "answer_count": len(prediction["predicted_answer_ids"]),
+                        "score_count": len(prediction["answer_scores"]),
+                    }
             if explain:
+                explanation_started = perf_counter_ns() if trace is not None else None
                 with scope("explanation"):
                     explanation = _explain(runtime, states, mask, query, retrieved, prediction["predicted_answer_ids"])
+                if trace is not None:
+                    assert explanation_started is not None
+                    trace["explanation"] = {
+                        "status": explanation["status"],
+                        "duration_ms": round(
+                            (perf_counter_ns() - explanation_started) / 1_000_000,
+                            3,
+                        ),
+                    }
+        if trace is not None:
+            trace.setdefault("answer", {
+                "status": prediction["status"],
+                "duration_ms": None,
+                "answer_count": len(prediction["predicted_answer_ids"]),
+                "score_count": len(prediction["answer_scores"]),
+            })
         rows.append({
             "qa_id": qa_id,
             "query": dict(query),
@@ -235,6 +340,7 @@ def answer_temporal_queries(
                 "missing_entity_ids": retrieved["missing_entity_ids"],
                 "limits_applied": retrieved["limits_applied"],
             },
+            **({"execution_trace": trace} if trace is not None else {}),
         })
     return rows
 
@@ -247,21 +353,70 @@ def run_source_qa_pipeline(
     explain: bool = False,
 ) -> dict[str, Any]:
     """Ingest sources and run the same temporal graph through SELR."""
-    ingestion, graph = ingest_sources(config_path)
+    measurements: dict[str, list[float]] = {}
+
+    def stage_scope(stage: str) -> AbstractContextManager[Any]:
+        return _measure_stage(stage, measurements)
+
+    ingestion, graph = ingest_sources(config_path, stage_scope=stage_scope)
     rows = []
     if graph is not None:
-        rows = answer_temporal_queries(graph, queries, runtime, explain=explain)
+        rows = answer_temporal_queries(
+            graph,
+            queries,
+            runtime,
+            explain=explain,
+            stage_scope=stage_scope,
+            include_trace=True,
+        )
+    for row in rows:
+        execution_trace = row.get("execution_trace", {})
+        for stage in ("encoder", "selr", "answer"):
+            duration = execution_trace.get(stage, {}).get("duration_ms")
+            if isinstance(duration, (int, float)):
+                measurements.setdefault(stage, []).append(float(duration))
+    stage_timings = {
+        stage: {
+            "calls": len(samples),
+            "total_ms": round(sum(samples), 3),
+            "mean_ms": round(sum(samples) / len(samples), 3),
+            "samples_ms": [round(sample, 3) for sample in samples],
+        }
+        for stage, samples in measurements.items()
+    }
     result = {
         "schema_version": 1,
         "pipeline": "task109_raw_source_to_selr",
         "status": ingestion["status"] if rows else "ingestion_incomplete",
         "explanations_enabled": explain,
         "model_provenance": runtime.provenance,
+        "execution": {
+            "stage_timings_ms": stage_timings,
+            "timing_scope": (
+                "Ingestion runs once; query-stage timings are recorded per query. "
+                "Checkpoint initialization and provenance serialization are excluded."
+            ),
+            "statistics": {
+                "source_count": len(ingestion["sources"]),
+                "accepted_extraction_records": ingestion["accepted_extraction_records"],
+                "fact_count": ingestion.get("fact_count", 0),
+                "node_count": ingestion.get("node_count", 0),
+                "edge_count": ingestion.get("edge_count", 0),
+                "query_count": len(rows),
+                "answered_query_count": sum(
+                    row["prediction"]["status"] == "ok" for row in rows
+                ),
+                "retrieval_miss_count": sum(
+                    row["prediction"]["status"] == "retrieval_miss" for row in rows
+                ),
+            },
+        },
         "ingestion": ingestion,
         "queries": rows,
     }
     if rows:
         result["provenance"] = build_answer_provenance(result)
+        result["provenance_drilldown"] = build_provenance_drilldown(result)
     return result
 
 

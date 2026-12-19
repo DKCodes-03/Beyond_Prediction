@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "report": "task134_universal_framework_scenarios",
+  "task_id": 134,
+  "scenarios": [
+    {
+      "name": "Previously unseen heterogeneous sources",
+      "description": "Ingest Markdown, news JSON, and CSV sources, construct a graph, run retrieval and SELR reasoning, and audit generated explanations.",
+      "ingestion_config": "examples/reproduction/ingestion.json",
+      "questions": "examples/reproduction/evaluation_questions.json",
+      "explain": true,
+      "required_stages": [
+        "extraction",
+        "graph_construction",
+        "retrieval",
+        "reasoning",
+        "explanation",
+        "provenance",
+        "diagnostics"
+      ]
+    }
+  ]
+}

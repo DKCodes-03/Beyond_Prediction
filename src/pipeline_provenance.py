@@ -13,7 +13,7 @@ from src.graph.graph_builder import build_temporal_graph
 from src.graph.graph_utils import canonical_id, fact_signature, normalize_date
 from src.ingestion.extracted_graph import build_graph_from_extraction_records
 from src.ingestion.ingestion_pipeline import run_ingestion_config
-from src.ingestion.source_adapters import _source_type
+from src.ingestion.source_adapters import resolve_source_type
 from src.retrieval.subgraph_retriever import retrieve_subgraph
 
 
@@ -63,7 +63,7 @@ def build_answer_provenance(report: Mapping[str, Any]) -> dict[str, Any]:
         if kind == "news":
             normalize_date(raw.get("publication_date"), "publication_date")
         if not any(
-            _source_type(Path(source_path), source.get("source_type")) == kind
+            resolve_source_type(Path(source_path), source.get("source_type")) == kind
             and (kind == "news" or source.get("original_source_id") == original)
             for source in configured_sources[source_path]
         ):
@@ -171,6 +171,87 @@ def validate_answer_provenance(
         "graph_facts": len(expected["fact_extraction_indices"]),
         "extraction_records": len(expected["extraction_links"]),
         "source_documents": len(expected["source_documents"]),
+    }
+
+
+def build_provenance_drilldown(
+    report: Mapping[str, Any], *, qa_id: str | None = None
+) -> dict[str, Any]:
+    """Resolve answer witnesses into facts, extraction records, and source documents."""
+    validate_answer_provenance(report)
+    provenance = report["provenance"]
+    query_links = provenance["query_links"]
+    selected_ids = [qa_id] if qa_id is not None else list(query_links)
+    for selected_id in selected_ids:
+        if selected_id not in query_links:
+            raise ValueError(f"unknown provenance query ID {selected_id!r}")
+
+    facts_by_id = {fact["fact_id"]: fact for fact in report["ingestion"]["facts"]}
+    records = report["ingestion"]["extraction_records"]
+    source_documents = provenance["source_documents"]
+    extraction_links = provenance["extraction_links"]
+    queries = []
+    for selected_id in selected_ids:
+        query_row = next(
+            (row for row in report["queries"] if row["qa_id"] == selected_id),
+            None,
+        )
+        if query_row is None:
+            raise ValueError(f"provenance query ID {selected_id!r} is missing")
+        answers = []
+        for witness in query_links[selected_id]["answer_witnesses"]:
+            chains = []
+            for fact_id in witness["supporting_fact_ids"]:
+                fact = facts_by_id[fact_id]
+                extraction_indices = provenance["fact_extraction_indices"].get(fact_id, [])
+                extraction_chains = []
+                for extraction_index in extraction_indices:
+                    if extraction_index < 0 or extraction_index >= len(records):
+                        raise ValueError(
+                            f"extraction index {extraction_index} is outside its source chain"
+                        )
+                    record = records[extraction_index]
+                    link = extraction_links[extraction_index]
+                    document_id = link["source_document_id"]
+                    if document_id not in source_documents:
+                        raise ValueError(
+                            f"source document {document_id!r} is missing from provenance"
+                        )
+                    extraction_chains.append({
+                        "extraction_index": extraction_index,
+                        "extraction_record": record,
+                        "locator": link["locator"],
+                        "source_document_id": document_id,
+                        "source_document": source_documents[document_id],
+                        "confidence": record.get("confidence"),
+                        "provenance_chain": [
+                            "answer",
+                            "supporting_fact",
+                            "extraction_record",
+                            "source_document",
+                        ],
+                    })
+                chains.append({
+                    "fact_id": fact_id,
+                    "graph_fact": fact,
+                    "extraction_chains": extraction_chains,
+                })
+            answers.append({
+                "answer_id": witness["answer_id"],
+                "supporting_path": chains,
+            })
+        queries.append({
+            "qa_id": selected_id,
+            "question": query_row["query"],
+            "predicted_answer_ids": query_row["prediction"]["predicted_answer_ids"],
+            "answers": answers,
+            "explanation_claim_links":
+                query_links[selected_id]["explanation_claim_links"],
+        })
+    return {
+        "schema_version": 1,
+        "answer_evidence_policy": provenance["answer_evidence_policy"],
+        "queries": queries,
     }
 
 

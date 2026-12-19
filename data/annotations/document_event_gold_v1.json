@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "document_event_gold_pilot_v1",
+  "partition": "development",
+  "annotation_status": "assistant_draft_not_independently_reviewed",
+  "scope": {
+    "description": "Selected regions of three development documents, grouped by document. Only the listed relation types are annotated; completeness is not independently verified.",
+    "offsets": "Zero-based, half-open Unicode code-point offsets into the original raw_text.",
+    "limitations": [
+      "Do not treat unannotated text, events outside the relation inventory, or unreviewed omissions as negatives.",
+      "This pilot is not exhaustive document-level event gold and is not suitable for unbiased precision or recall estimates.",
+      "Coreference, event boundaries, date attachment, status, and scope require independent human review.",
+      "Calendar dates and intervals are included; times of day and durations are outside this pilot's scope.",
+      "The year of the abbreviated October date is inferred from the publication-year anchor, not explicitly stated in the expression.",
+      "No negated events are annotated in this pilot."
+    ]
+  },
+  "relation_inventory": {
+    "released": {"subject": "releasing agent", "object": "released material"},
+    "captured": {"subject": "capturing agent", "object": "captured material"},
+    "provide_update": {"subject": "providing agent", "object": "update"},
+    "planned_return": {"subject": "planning agent", "object": "people planned to return"},
+    "planned_send": {"subject": "mission", "object": "people planned to send"},
+    "voted_to_confirm": {"subject": "voting body", "object": "nominee"},
+    "nominated": {"subject": "nominating agent", "object": "nominee"},
+    "retired_from": {"subject": "retiring person", "object": "position"},
+    "served_as": {"subject": "person serving", "object": "role"}
+  },
+  "documents": [
+    {
+      "document_id": "dev_gov_01",
+      "collection_id": "selr_tkg_eval_v1_dev",
+      "source_type": "extracted_text",
+      "source_host": "www.census.gov",
+      "raw_text_sha256": "fb9bd932a058b4cf3c0190cdfc82efecaeccf8df886a1e496c9b9dd1b70653db",
+      "publication_date": "2026-04-09",
+      "annotation_regions": [
+        {"id": "p02", "start": 74, "end": 254},
+        {"id": "p03", "start": 256, "end": 690}
+      ],
+      "temporal_expressions": [
+        {"id": "g_t1", "start": 74, "end": 87, "kind": "publication_date", "value": "2026-04-09", "precision": "day", "basis": "explicit"},
+        {"id": "g_t2", "start": 113, "end": 118, "kind": "relative", "value": "2026-04-09", "precision": "day", "basis": "publication_date_anchor"},
+        {"id": "g_t3", "start": 241, "end": 253, "kind": "reference_date", "value": "2025-07-01", "precision": "day", "basis": "explicit"},
+        {"id": "g_t4", "start": 256, "end": 276, "kind": "relative", "value": null, "precision": "unresolved", "basis": "underspecified"}
+      ],
+      "events": [
+        {
+          "id": "g_e1",
+          "trigger": {"start": 119, "end": 127, "surface": "released"},
+          "relation": "released",
+          "status": "completed",
+          "participants": [
+            {"role": "subject", "entity": "U.S. Census Bureau", "mention": {"start": 90, "end": 112}},
+            {"role": "object", "entity": "population estimates file", "mention": {"start": 128, "end": 147}}
+          ],
+          "time_attachments": [
+            {"expression_id": "g_t2", "role": "event_time"},
+            {"expression_id": "g_t3", "role": "data_reference_time"}
+          ],
+          "evidence_regions": ["p02"]
+        },
+        {
+          "id": "g_e2",
+          "trigger": {"start": 302, "end": 309, "surface": "release"},
+          "relation": "released",
+          "status": "planned",
+          "participants": [
+            {"role": "subject", "entity": "U.S. Census Bureau", "mention": {"start": 283, "end": 296}},
+            {"role": "object", "entity": "housing unit estimates", "mention": {"start": 310, "end": 332}},
+            {"role": "object", "entity": "city and town population estimates", "mention": {"start": 375, "end": 416}}
+          ],
+          "time_attachments": [{"expression_id": "g_t4", "role": "event_time"}],
+          "evidence_regions": ["p03"]
+        },
+        {
+          "id": "g_e3",
+          "trigger": {"start": 681, "end": 689, "surface": "released"},
+          "relation": "released",
+          "status": "planned",
+          "participants": [
+            {"role": "subject", "entity": "U.S. Census Bureau", "mention": {"start": 283, "end": 296}, "inferred": true},
+            {"role": "object", "entity": "Puerto Rico population estimates", "mention": {"start": 593, "end": 667}}
+          ],
+          "time_attachments": [],
+          "evidence_regions": ["p03"]
+        }
+      ]
+    },
+    {
+      "document_id": "dev_nasa_05",
+      "collection_id": "selr_tkg_eval_v1_dev",
+      "source_type": "extracted_text",
+      "source_host": "www.nasa.gov",
+      "raw_text_sha256": "2c8c04a64566cd0a10658c02fd611551eb3adb3108a6e16c4a2eecc09dc965ca",
+      "publication_date": "2026-10-14",
+      "annotation_regions": [
+        {"id": "p02", "start": 72, "end": 358},
+        {"id": "p03", "start": 360, "end": 546},
+        {"id": "p10", "start": 772, "end": 1036}
+      ],
+      "temporal_expressions": [
+        {"id": "n_t1", "start": 259, "end": 272, "kind": "explicit", "value": "2026-04-06", "precision": "day", "basis": "explicit"},
+        {"id": "n_t2", "start": 458, "end": 465, "kind": "deadline", "value": "2028", "precision": "year", "basis": "explicit"},
+        {"id": "n_t3", "start": 481, "end": 496, "kind": "explicit", "value": "2026-10-23", "precision": "day", "basis": "publication_year_inference"},
+        {"id": "n_t4", "start": 887, "end": 896, "kind": "relative", "value": "2027", "precision": "year", "basis": "publication_date_anchor"}
+      ],
+      "events": [
+        {
+          "id": "n_e1",
+          "trigger": {"start": 189, "end": 197, "surface": "captured"},
+          "relation": "captured",
+          "status": "completed",
+          "participants": [
+            {"role": "subject", "entity": "Artemis II crew", "mention": {"start": 184, "end": 188}, "antecedent": {"start": 79, "end": 102}},
+            {"role": "object", "entity": "image", "mention": {"start": 198, "end": 208}}
+          ],
+          "time_attachments": [{"expression_id": "n_t1", "role": "event_time"}],
+          "evidence_regions": ["p02"]
+        },
+        {
+          "id": "n_e2",
+          "trigger": {"start": 370, "end": 377, "surface": "provide"},
+          "relation": "provide_update",
+          "status": "planned",
+          "participants": [
+            {"role": "subject", "entity": "NASA", "mention": {"start": 360, "end": 364}},
+            {"role": "object", "entity": "update", "mention": {"start": 378, "end": 387}}
+          ],
+          "time_attachments": [{"expression_id": "n_t3", "role": "event_time"}],
+          "evidence_regions": ["p03"]
+        },
+        {
+          "id": "n_e3",
+          "trigger": {"start": 404, "end": 410, "surface": "return"},
+          "relation": "planned_return",
+          "status": "planned",
+          "participants": [
+            {"role": "subject", "entity": "NASA", "mention": {"start": 360, "end": 364}},
+            {"role": "object", "entity": "American astronauts", "mention": {"start": 411, "end": 430}}
+          ],
+          "time_attachments": [{"expression_id": "n_t2", "role": "deadline"}],
+          "evidence_regions": ["p03"]
+        },
+        {
+          "id": "n_e4",
+          "trigger": {"start": 847, "end": 851, "surface": "send"},
+          "relation": "planned_send",
+          "status": "planned",
+          "participants": [
+            {"role": "subject", "entity": "Artemis III mission", "mention": {"start": 817, "end": 836}},
+            {"role": "object", "entity": "four astronauts", "mention": {"start": 852, "end": 867}}
+          ],
+          "time_attachments": [{"expression_id": "n_t4", "role": "event_time"}],
+          "evidence_regions": ["p10"]
+        }
+      ]
+    },
+    {
+      "document_id": "dev_nara_02_wilson",
+      "collection_id": "selr_tkg_eval_v1_dev",
+      "source_type": "extracted_text",
+      "source_host": "www.archives.gov",
+      "raw_text_sha256": "1d88472fba9dfb9d8a9a1d8b38ef1595486c19b8207f0a8bddb855884ba5594e",
+      "publication_date": "2026-08-21",
+      "annotation_regions": [
+        {"id": "p05", "start": 221, "end": 526},
+        {"id": "retirement", "start": 1069, "end": 1280},
+        {"id": "service", "start": 1720, "end": 1857}
+      ],
+      "temporal_expressions": [
+        {"id": "a_t1", "start": 255, "end": 269, "kind": "explicit", "value": "2026-08-07", "precision": "day", "basis": "explicit"},
+        {"id": "a_t2", "start": 388, "end": 401, "kind": "explicit", "value": "2026-03-02", "precision": "day", "basis": "explicit"},
+        {"id": "a_t3", "start": 1072, "end": 1076, "kind": "explicit", "value": "2024", "precision": "year", "basis": "explicit"},
+        {"id": "a_t4", "start": 1720, "end": 1737, "kind": "interval", "value": {"start": "1984", "end": "1987"}, "precision": "year", "basis": "explicit"}
+      ],
+      "events": [
+        {
+          "id": "a_e1",
+          "trigger": {"start": 246, "end": 251, "surface": "voted"},
+          "relation": "voted_to_confirm",
+          "status": "completed",
+          "participants": [
+            {"role": "subject", "entity": "U.S. Senate", "mention": {"start": 221, "end": 245}},
+            {"role": "object", "entity": "Bradford P. Wilson", "mention": {"start": 282, "end": 300}}
+          ],
+          "time_attachments": [{"expression_id": "a_t1", "role": "event_time"}],
+          "evidence_regions": ["p05"]
+        },
+        {
+          "id": "a_e2",
+          "trigger": {"start": 347, "end": 356, "surface": "nominated"},
+          "relation": "nominated",
+          "status": "completed",
+          "participants": [
+            {"role": "subject", "entity": "Donald J. Trump", "mention": {"start": 360, "end": 384}},
+            {"role": "object", "entity": "Bradford P. Wilson", "mention": {"start": 336, "end": 342}, "antecedent": {"start": 282, "end": 300}}
+          ],
+          "time_attachments": [{"expression_id": "a_t2", "role": "event_time"}],
+          "evidence_regions": ["p05"]
+        },
+        {
+          "id": "a_e3",
+          "trigger": {"start": 1081, "end": 1088, "surface": "retired"},
+          "relation": "retired_from",
+          "status": "completed",
+          "participants": [
+            {"role": "subject", "entity": "Bradford P. Wilson", "mention": {"start": 1078, "end": 1080}, "antecedent": {"start": 282, "end": 300}},
+            {"role": "object", "entity": "long-time position", "mention": {"start": 1094, "end": 1116}}
+          ],
+          "time_attachments": [{"expression_id": "a_t3", "role": "event_time"}],
+          "evidence_regions": ["p05", "retirement"]
+        },
+        {
+          "id": "a_e4",
+          "trigger": {"start": 1742, "end": 1748, "surface": "served"},
+          "relation": "served_as",
+          "status": "completed",
+          "participants": [
+            {"role": "subject", "entity": "Bradford P. Wilson", "mention": {"start": 1739, "end": 1741}, "antecedent": {"start": 282, "end": 300}},
+            {"role": "object", "entity": "Research Associate", "mention": {"start": 1752, "end": 1770}}
+          ],
+          "time_attachments": [{"expression_id": "a_t4", "role": "event_time"}],
+          "evidence_regions": ["p05", "service"]
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,11 @@
 {
   "catalog": {
-    "northport_council": ["Northport Council", "NPC", "Council"],
+    "northport_council": [
+      "Northport Council",
+      "NPC",
+      "Council",
+      "the Northport municipal council"
+    ],
     "riverdale_council": ["Riverdale Council", "RDC", "Council"]
   },
   "mentions": [

@@ -25,15 +25,30 @@ _RELATION_FIELDS = ("relation", "predicate", "relation_id", "predicate_id", "edg
 _TIMESTAMP_FIELDS = ("timestamp", "date", "time", "start_time")
 
 
+def canonical_relation_id(text: str) -> str | None:
+    """Return a known canonical relation ID for relation wording."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return _CANONICAL_RELATIONS.get(" ".join(text.casefold().split()))
+
+
 def extract_canonical_events(
-    path: str | Path, *, source_type: str | None = None, original_source_id: str | None = None
+    path: str | Path, *,
+    source_type: str | None = None,
+    original_source_id: str | None = None,
+    source_name: str | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """Return directed event candidates with a canonical relation and source locator."""
     source = Path(path)
     events = []
     failures = []
     try:
-        for item in iter_source_records(source, source_type=source_type, original_source_id=original_source_id):
+        for item in iter_source_records(
+            source,
+            source_type=source_type,
+            original_source_id=original_source_id,
+            source_name=source_name,
+        ):
             locator, record = item.provenance["locator"], item.fields
             if record is None:
                 failures.append({"locator": locator, "reason": "unsupported_event_record"})
@@ -42,7 +57,14 @@ def extract_canonical_events(
             if text is None:
                 failures.append({"locator": locator, "reason": "missing_relation"})
                 continue
-            relation_id = _CANONICAL_RELATIONS.get(" ".join(text.casefold().split()))
+            relation_id = canonical_relation_id(text)
+            if (
+                relation_id is None
+                and item.provenance["source_type"]
+                in {"document", "news", "extracted_text", "pdf"}
+                and isinstance(record.get("relation_id"), str)
+            ):
+                relation_id = record["relation_id"]
             if relation_id is None:
                 failures.append({
                     "locator": locator, "reason": "unsupported_relation", "text": text,
@@ -66,6 +88,20 @@ def extract_canonical_events(
             if endpoint := _mention_text(record, ("end_time", "end_date")):
                 event["end_timestamp_text"] = endpoint
             events.append(event)
+            inverse_relation_id = (
+                record.get("inverse_relation_id")
+                if item.provenance["source_type"]
+                in {"document", "news", "extracted_text", "pdf"}
+                else None
+            )
+            if isinstance(inverse_relation_id, str) and inverse_relation_id.strip():
+                inverse = dict(event)
+                inverse["subject"], inverse["object"] = event["object"], event["subject"]
+                inverse["relation"] = {
+                    "text": f"{text} by",
+                    "relation_id": inverse_relation_id,
+                }
+                events.append(inverse)
     except SOURCE_ERRORS as exc:
         failures.append({"locator": "source", "reason": "source_error", "detail": str(exc)})
     return {"events": events, "failures": failures}

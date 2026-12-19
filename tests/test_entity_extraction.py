@@ -1,8 +1,6 @@
 from pathlib import Path
 from zipfile import ZipFile
 
-import pytest
-
 from src.ingestion.entity_extraction import (
     evaluate_entity_extraction,
     extract_entity_mentions,
@@ -12,19 +10,16 @@ from src.ingestion.entity_extraction import (
 _FIXTURE = Path(__file__).parent / "fixtures" / "entity_extraction"
 
 
-def test_gold_entity_coverage_and_known_document_misses():
+def test_gold_entity_coverage_includes_passive_document_events():
     report = evaluate_entity_extraction(_FIXTURE / "gold.json")
 
-    assert report["true_positives"] == 15
+    assert report["true_positives"] == 17
     assert report["false_positives"] == 0
-    assert report["false_negatives"] == 2
+    assert report["false_negatives"] == 0
     assert report["precision"] == 1.0
-    assert report["recall"] == pytest.approx(15 / 17)
-    assert report["f1"] == pytest.approx(30 / 32)
-    assert report["sources"][-1]["false_negatives"] == [
-        ("paragraph:2/sentence:1", "object", "Cedar County"),
-        ("paragraph:2/sentence:1", "subject", "Harbour Council"),
-    ]
+    assert report["recall"] == 1.0
+    assert report["f1"] == 1.0
+    assert report["sources"][-1]["false_negatives"] == []
 
 
 def test_keeps_partial_structured_record_and_logs_missing_mention(caplog):

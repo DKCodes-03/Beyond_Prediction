@@ -8,9 +8,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import date
+import base64
+import binascii
 import hashlib
 import json
+import math
+import platform
+import statistics
+import tracemalloc
 from pathlib import Path
+from time import perf_counter_ns
 from typing import Any
 
 from src.evaluation.demonstration_requirements import resolve_supported_query
@@ -63,8 +70,16 @@ class InferenceService:
         root: str | Path = ".",
         *,
         trusted_checkpoints: Mapping[str, Mapping[str, Any]] | None = None,
+        universal_runtime: Any | None = None,
+        document_lifecycle: Any | None = None,
     ) -> None:
         self.root = Path(root).resolve()
+        self._universal_runtime = universal_runtime
+        if document_lifecycle is not None:
+            self.document_lifecycle = document_lifecycle
+        else:
+            from src.ingestion.document_lifecycle import DocumentLifecycleManager
+            self.document_lifecycle = DocumentLifecycleManager(self.root)
         if trusted_checkpoints is not None:
             self._trusted_checkpoints = {
                 str(key): dict(value)
@@ -95,7 +110,7 @@ class InferenceService:
                 if path.is_file():
                     checkpoint_id = f"{variant}_seed_{seed}"
                     registry[checkpoint_id] = {
-                        "path": str(path.relative_to(self.root)),
+                        "path": path.relative_to(self.root).as_posix(),
                         "dataset_ids": ["ICEWS14"],
                         "graph_versions": ["icews14-processed-v1"],
                         "model_variant": variant,
@@ -568,6 +583,8 @@ class InferenceService:
                 "dataset_id": dataset_id,
                 "graph_version": graph_version,
                 "checkpoint_id": checkpoint_id,
+                "model_variant": checkpoint.get("model_variant"),
+                "seed": checkpoint.get("seed"),
                 "question": question,
                 "query_type": resolved["query_type"],
                 "seed_entity_ids": [str(value) for value in seed_entity_ids],
@@ -810,6 +827,1530 @@ class InferenceService:
         return dict(report)
 
     get_failure_cases = failure_cases
+
+    def task135_lifecycle(self) -> dict[str, Any]:
+        """Report the active local-session artifact lifecycle model."""
+        return {
+            "schema_version": 1,
+            "report": "task135_document_graph_lifecycle",
+            "task_id": 135,
+            "status": "complete",
+            "ownership": {
+                "model": "active_local_session",
+                "authenticated_multi_user": False,
+                "note": "Artifacts are owned by a local active-session lifecycle; no authenticated tenant isolation is implied.",
+            },
+            "sessions": self.document_lifecycle.list_sessions(),
+        }
+
+    document_lifecycle_status = task135_lifecycle
+
+    def task135_create_session(self, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        payload = payload if isinstance(payload, Mapping) else {}
+        try:
+            return self.document_lifecycle.create_session(
+                session_id=payload.get("session_id"),
+                name=payload.get("name"),
+                metadata=payload.get("metadata"),
+            )
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError(
+                "DOCUMENT_SESSION_INVALID",
+                str(exc),
+                status_code=400,
+            ) from exc
+
+    create_document_session = task135_create_session
+
+    def task135_restore_session(self, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        payload = payload if isinstance(payload, Mapping) else {}
+        session_id = payload.get("session_id")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise InferenceServiceError(
+                "DOCUMENT_SESSION_REQUIRED",
+                "session_id is required",
+                fields=["session_id"],
+                status_code=400,
+            )
+        try:
+            return self.document_lifecycle.restore_session(session_id)
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError(
+                "DOCUMENT_SESSION_NOT_FOUND",
+                str(exc),
+                fields=["session_id"],
+                status_code=404,
+            ) from exc
+
+    restore_document_session = task135_restore_session
+
+    def task135_persist_document(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        if not isinstance(payload, Mapping):
+            raise InferenceServiceError("DOCUMENT_UPLOAD_INVALID", "Request body must be an object")
+        session_id = payload.get("session_id")
+        content = payload.get("content")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise InferenceServiceError("DOCUMENT_SESSION_REQUIRED", "session_id is required", fields=["session_id"])
+        if not isinstance(content, (str, bytes)):
+            raise InferenceServiceError("DOCUMENT_CONTENT_REQUIRED", "content must be text or bytes", fields=["content"])
+        try:
+            return self.document_lifecycle.persist_document(
+                session_id,
+                content,
+                filename=payload.get("filename"),
+                media_type=payload.get("media_type"),
+                provenance=payload.get("provenance"),
+            )
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError("DOCUMENT_UPLOAD_FAILED", str(exc), status_code=422) from exc
+
+    upload_document = task135_persist_document
+
+    def task135_persist_extraction(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        if not isinstance(payload, Mapping):
+            raise InferenceServiceError("EXTRACTION_INVALID", "Request body must be an object")
+        session_id = payload.get("session_id")
+        document_id = payload.get("document_id")
+        extraction = payload.get("extraction")
+        if not isinstance(session_id, str) or not isinstance(document_id, str):
+            raise InferenceServiceError("EXTRACTION_SCOPE_REQUIRED", "session_id and document_id are required")
+        if not isinstance(extraction, (Mapping, list)):
+            raise InferenceServiceError("EXTRACTION_REQUIRED", "extraction must be an object or array")
+        try:
+            return self.document_lifecycle.persist_extraction(
+                session_id,
+                document_id,
+                extraction,
+                version=payload.get("version", 1),
+                provenance=payload.get("provenance"),
+            )
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError("EXTRACTION_PERSIST_FAILED", str(exc), status_code=422) from exc
+
+    persist_extraction_artifact = task135_persist_extraction
+
+    def task135_persist_graph(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        if not isinstance(payload, Mapping):
+            raise InferenceServiceError("GRAPH_INVALID", "Request body must be an object")
+        session_id = payload.get("session_id")
+        graph = payload.get("graph")
+        if not isinstance(session_id, str) or not isinstance(graph, Mapping):
+            raise InferenceServiceError("GRAPH_REQUIRED", "session_id and graph are required")
+        try:
+            return self.document_lifecycle.persist_graph(
+                session_id,
+                graph,
+                document_ids=payload.get("document_ids", []),
+                graph_id=payload.get("graph_id"),
+                version=payload.get("version", 1),
+                provenance=payload.get("provenance"),
+                schema=payload.get("schema", "temporal_knowledge_graph"),
+                compatibility=payload.get("compatibility"),
+            )
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError("GRAPH_PERSIST_FAILED", str(exc), status_code=422) from exc
+
+    persist_graph_artifact = task135_persist_graph
+
+    def task136_graph_registry(self, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """Report active graph registration for the local session lifecycle."""
+        payload = payload if isinstance(payload, Mapping) else {}
+        session_id = payload.get("session_id")
+        sessions = self.document_lifecycle.list_sessions()
+        if session_id is not None:
+            if not isinstance(session_id, str) or not session_id.strip():
+                raise InferenceServiceError(
+                    "GRAPH_REGISTRY_SESSION_INVALID",
+                    "session_id must be a non-empty string",
+                    fields=["session_id"],
+                    status_code=400,
+                )
+            try:
+                session = self.document_lifecycle.restore_session(session_id)
+            except (TypeError, ValueError) as exc:
+                raise InferenceServiceError(
+                    "GRAPH_REGISTRY_SESSION_NOT_FOUND",
+                    str(exc),
+                    fields=["session_id"],
+                    status_code=404,
+                ) from exc
+            sessions = [session]
+        return {
+            "schema_version": 1,
+            "report": "task136_active_graph_registry",
+            "task_id": 136,
+            "status": "complete",
+            "sessions": sessions,
+        }
+
+    active_graph_registry = task136_graph_registry
+
+    def task136_register_graph(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        if not isinstance(payload, Mapping):
+            raise InferenceServiceError("GRAPH_REGISTRATION_INVALID", "Request body must be an object")
+        session_id = payload.get("session_id")
+        graph = payload.get("graph")
+        if not isinstance(session_id, str) or not isinstance(graph, Mapping):
+            raise InferenceServiceError(
+                "GRAPH_REGISTRATION_REQUIRED",
+                "session_id and graph are required",
+                fields=["session_id", "graph"],
+            )
+        try:
+            descriptor = self.document_lifecycle.register_graph(
+                session_id,
+                graph,
+                document_ids=payload.get("document_ids", []),
+                graph_id=payload.get("graph_id"),
+                version=payload.get("version", 1),
+                provenance=payload.get("provenance"),
+                schema=payload.get("schema", "temporal_knowledge_graph"),
+                compatibility=payload.get("compatibility"),
+            )
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError(
+                "GRAPH_REGISTRATION_REJECTED",
+                str(exc),
+                fields=["graph", "compatibility", "schema"],
+                status_code=422,
+            ) from exc
+        return {
+            "schema_version": 1,
+            "report": "task136_graph_registration",
+            "task_id": 136,
+            "status": "registered",
+            "registered": True,
+            "registration": descriptor,
+        }
+
+    register_active_graph = task136_register_graph
+
+    def task136_list_graphs(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        if not isinstance(payload, Mapping):
+            raise InferenceServiceError("GRAPH_REGISTRY_LOOKUP_INVALID", "Request body must be an object")
+        session_id = payload.get("session_id")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise InferenceServiceError(
+                "GRAPH_REGISTRY_SESSION_REQUIRED",
+                "session_id is required",
+                fields=["session_id"],
+            )
+        try:
+            graphs = self.document_lifecycle.list_registered_graphs(session_id)
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError("GRAPH_REGISTRY_NOT_FOUND", str(exc), status_code=404) from exc
+        return {
+            "schema_version": 1,
+            "session_id": session_id,
+            "task_id": 136,
+            "status": "complete",
+            "graphs": graphs,
+        }
+
+    list_active_graphs = task136_list_graphs
+
+    def task136_lookup_graph(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        if not isinstance(payload, Mapping):
+            raise InferenceServiceError("GRAPH_REGISTRY_LOOKUP_INVALID", "Request body must be an object")
+        session_id = payload.get("session_id")
+        graph_id = payload.get("graph_id")
+        if not isinstance(session_id, str) or not session_id.strip():
+            raise InferenceServiceError(
+                "GRAPH_REGISTRY_LOOKUP_REQUIRED",
+                "session_id is required",
+                fields=["session_id"],
+            )
+        if graph_id is not None and not isinstance(graph_id, str):
+            raise InferenceServiceError(
+                "GRAPH_REGISTRY_LOOKUP_INVALID",
+                "graph_id must be a string when provided",
+                fields=["graph_id"],
+            )
+        try:
+            return self.document_lifecycle.resolve_active_graph(
+                session_id,
+                graph_id if isinstance(graph_id, str) else None,
+                payload.get("version"),
+            )
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError("GRAPH_NOT_REGISTERED", str(exc), status_code=404) from exc
+
+    lookup_active_graph = task136_lookup_graph
+
+    task136_status = task136_graph_registry
+    task136_register_active_graph = task136_register_graph
+    task136_list_registered_graphs = task136_list_graphs
+    task136_get_graph = task136_lookup_graph
+
+    def task137_benchmark_spec(
+        self,
+        payload: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Create the preregistered, mutually exclusive compatibility benchmark."""
+        payload = payload if isinstance(payload, Mapping) else {}
+        from src.evaluation.document_compatibility import (
+            build_compatibility_benchmark_spec,
+        )
+        try:
+            spec = build_compatibility_benchmark_spec(
+                benchmark_id=payload.get(
+                    "benchmark_id",
+                    "document_reasoning_compatibility_v1",
+                ),
+                training_collections=payload.get("training_collections", []),
+                development_collections=payload.get("development_collections", []),
+                sealed_holdout_collections=payload.get(
+                    "sealed_holdout_collections",
+                    [],
+                ),
+                thresholds=payload.get("thresholds"),
+            )
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError(
+                "TASK137_BENCHMARK_INVALID",
+                str(exc),
+                status_code=422,
+            ) from exc
+        return {
+            "schema_version": 1,
+            "report": "task137_compatibility_benchmark_spec",
+            "task_id": 137,
+            "status": "complete",
+            "benchmark": spec,
+        }
+
+    compatibility_benchmark_spec = task137_benchmark_spec
+
+    def task137_evaluate(
+        self,
+        payload: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Evaluate development or an explicitly unlocked sealed holdout."""
+        if not isinstance(payload, Mapping):
+            raise InferenceServiceError(
+                "TASK137_EVALUATION_INVALID",
+                "Request body must be an object",
+                status_code=400,
+            )
+        qa_records = payload.get("qa_records")
+        predictions = payload.get("predictions")
+        if not isinstance(qa_records, list) or not isinstance(predictions, list):
+            raise InferenceServiceError(
+                "TASK137_EVALUATION_REQUIRED",
+                "qa_records and predictions are required arrays",
+                fields=["qa_records", "predictions"],
+                status_code=422,
+            )
+        from src.evaluation.document_compatibility import (
+            evaluate_document_compatibility,
+        )
+        try:
+            report = evaluate_document_compatibility(
+                qa_records,
+                predictions,
+                benchmark_spec=payload.get("benchmark_spec"),
+                partition=payload.get("partition", "development"),
+                collection_ids=payload.get("collection_ids"),
+                holdout_unlocked=bool(payload.get("holdout_unlocked", False)),
+            )
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError(
+                "TASK137_EVALUATION_FAILED",
+                str(exc),
+                status_code=422,
+            ) from exc
+        return {
+            "schema_version": 1,
+            "report": "task137_compatibility_evaluation",
+            "task_id": 137,
+            "status": "complete",
+            "evaluation": report,
+        }
+
+    evaluate_document_compatibility = task137_evaluate
+
+    def task137_architecture_decision(
+        self,
+        payload: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        """Select exactly one model strategy and one runtime architecture."""
+        if not isinstance(payload, Mapping):
+            raise InferenceServiceError(
+                "TASK137_DECISION_INVALID",
+                "Request body must be an object",
+                status_code=400,
+            )
+        from src.evaluation.document_compatibility import (
+            attribute_failures,
+            build_architecture_memorandum,
+            select_model_strategy,
+            select_runtime_architecture,
+        )
+        try:
+            failure_records = payload.get("failure_attribution", [])
+            failures = attribute_failures(failure_records)
+            development_passed = bool(payload.get("development_passed", False))
+            holdout_passed = payload.get("holdout_passed")
+            if not isinstance(holdout_passed, bool):
+                raise InferenceServiceError(
+                    "TASK137_HOLDOUT_REQUIRED",
+                    "A sealed-holdout pass/fail result is required for architecture selection",
+                    fields=["holdout_passed"],
+                    status_code=422,
+                )
+            model_strategy = payload.get(
+                "model_strategy",
+                select_model_strategy(
+                    failures,
+                    development_passed,
+                    holdout_passed=holdout_passed,
+                ),
+            )
+            graph_passes = bool(payload.get("graph_passes", development_passed))
+            development_report = payload.get("development_report", {})
+            runtime_architecture = payload.get(
+                "runtime_architecture",
+                select_runtime_architecture(
+                    development_report,
+                    graph_passes=graph_passes,
+                    holdout_passed=holdout_passed,
+                ),
+            )
+            memorandum = build_architecture_memorandum(
+                model_strategy=model_strategy,
+                runtime_architecture=runtime_architecture,
+                benchmark_spec=payload.get("benchmark_spec", {}),
+                development_report=development_report,
+                sealed_holdout_report=payload.get("sealed_holdout_report"),
+                failure_attribution=failures,
+                limitations=payload.get("limitations", []),
+                alternatives=payload.get("alternatives_considered", []),
+                approval=payload.get("approval"),
+            )
+            approval = payload.get("approval")
+            status = (
+                "complete"
+                if development_passed
+                and holdout_passed
+                and approval == "approved"
+                else "blocked"
+            )
+        except InferenceServiceError:
+            raise
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError(
+                "TASK137_DECISION_INVALID",
+                str(exc),
+                status_code=422,
+            ) from exc
+        return {
+            "schema_version": 1,
+            "report": "task137_architecture_decision",
+            "task_id": 137,
+            "status": status,
+            "blocking_condition": {
+                "passed": status == "complete",
+                "development_passed": development_passed,
+                "sealed_holdout_passed": holdout_passed,
+                "approval": approval,
+            },
+            "failure_attribution": failures,
+            "selected_model_strategy": model_strategy,
+            "selected_runtime_architecture": runtime_architecture,
+            "architecture_memorandum": memorandum,
+        }
+
+    task137_decision = task137_architecture_decision
+    select_document_compatibility_architecture = task137_architecture_decision
+
+    def task137_report(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Build and persist the complete Task 137 compatibility artifacts."""
+        if not isinstance(payload, Mapping):
+            raise InferenceServiceError(
+                "TASK137_REPORT_INVALID",
+                "Request body must be an object",
+                status_code=400,
+            )
+        from src.evaluation.document_compatibility import (
+            build_task137_report,
+            run_document_compatibility_benchmark,
+        )
+        try:
+            benchmark_spec = payload.get("benchmark_spec")
+            development_report = payload.get("development_report")
+            sealed_holdout_report = payload.get("sealed_holdout_report")
+            failure_attribution = payload.get(
+                "failure_attribution",
+                {"total": 0, "counts": {}, "rates": {}, "attributions": []},
+            )
+            if not isinstance(benchmark_spec, Mapping):
+                raise ValueError("benchmark_spec must be a mapping")
+            if not isinstance(development_report, Mapping):
+                raise ValueError("development_report must be a mapping")
+            if sealed_holdout_report is not None and not isinstance(
+                sealed_holdout_report,
+                Mapping,
+            ):
+                raise ValueError("sealed_holdout_report must be a mapping")
+            if not isinstance(failure_attribution, Mapping):
+                raise ValueError("failure_attribution must be a mapping")
+            report = build_task137_report(
+                benchmark_spec=benchmark_spec,
+                development_report=development_report,
+                sealed_holdout_report=sealed_holdout_report,
+                failure_attribution=failure_attribution,
+                model_strategy=payload.get("model_strategy"),
+                runtime_architecture=payload.get("runtime_architecture"),
+                approval=payload.get("approval"),
+                limitations=payload.get("limitations", []),
+                alternatives=payload.get("alternatives_considered", []),
+            )
+            output_dir = payload.get("output_dir")
+            destination = (
+                Path(output_dir)
+                if isinstance(output_dir, str) and output_dir.strip()
+                else self.root / "outputs" / "task137"
+            )
+            if not destination.is_absolute():
+                destination = self.root / destination
+            paths = run_document_compatibility_benchmark(
+                output_dir=destination,
+                report=report,
+            )
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError(
+                "TASK137_REPORT_INVALID",
+                str(exc),
+                status_code=422,
+            ) from exc
+        return {
+            "schema_version": 1,
+            "report": "task137_compatibility_report",
+            "task_id": 137,
+            "status": report["status"],
+            "blocking_condition": report["blocking_condition"],
+            "compatibility_report": report,
+            "paths": paths,
+        }
+
+    task137_finalize = task137_report
+    generate_task137_report = task137_report
+
+    def task137_run(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Run development and explicitly unlocked holdout compatibility evaluation."""
+        if not isinstance(payload, Mapping):
+            raise InferenceServiceError(
+                "TASK137_RUN_INVALID",
+                "Request body must be an object",
+                status_code=400,
+            )
+        benchmark_spec = payload.get("benchmark_spec")
+        if not isinstance(benchmark_spec, Mapping):
+            raise InferenceServiceError(
+                "TASK137_RUN_INVALID",
+                "benchmark_spec must be a mapping",
+                fields=["benchmark_spec"],
+                status_code=422,
+            )
+        from src.evaluation.document_compatibility import (
+            run_task137_compatibility_benchmark,
+        )
+        try:
+            result = run_task137_compatibility_benchmark(
+                output_dir=payload.get("output_dir", self.root / "outputs" / "task137"),
+                benchmark_spec=benchmark_spec,
+                development_qa_records=payload.get("development_qa_records", []),
+                development_predictions=payload.get("development_predictions", []),
+                sealed_holdout_qa_records=payload.get("sealed_holdout_qa_records", []),
+                sealed_holdout_predictions=payload.get("sealed_holdout_predictions", []),
+                holdout_unlocked=bool(payload.get("holdout_unlocked", False)),
+                model_strategy=payload.get("model_strategy"),
+                runtime_architecture=payload.get("runtime_architecture"),
+                failure_attribution=payload.get("failure_attribution", []),
+                approval=payload.get("approval"),
+                limitations=payload.get("limitations", []),
+                alternatives=payload.get("alternatives_considered", []),
+            )
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError(
+                "TASK137_RUN_FAILED",
+                str(exc),
+                status_code=422,
+            ) from exc
+        report = result["report"]
+        return {
+            "schema_version": 1,
+            "report": "task137_compatibility_run",
+            "task_id": 137,
+            "status": report["status"],
+            "blocking_condition": report["blocking_condition"],
+            "compatibility_report": report,
+            "paths": result["paths"],
+        }
+
+    task137_run_benchmark = task137_run
+
+    def task137_status(self) -> dict[str, Any]:
+        """Report the Task 137 compatibility-governance implementation."""
+        report_path = self.root / "outputs" / "task137" / "document_compatibility.json"
+        persisted_status = None
+        persisted_blocking = None
+        if report_path.exists():
+            try:
+                persisted = json.loads(report_path.read_text(encoding="utf-8"))
+                persisted_status = persisted.get("status")
+                persisted_blocking = persisted.get("blocking_condition")
+            except (json.JSONDecodeError, OSError):
+                persisted_status = "invalid_artifact"
+        return {
+            "schema_version": 1,
+            "report": "task137_reasoning_compatibility",
+            "task_id": 137,
+            "status": persisted_status or "blocked",
+            "blocking_condition": persisted_blocking or {
+                "passed": False,
+                "reasons": ["compatibility benchmark and sealed holdout have not been completed"],
+            },
+            "model_strategies": [
+                "retain_existing_checkpoint",
+                "fine_tune",
+                "retrain",
+            ],
+            "runtime_architectures": [
+                "existing_selr_graph_pipeline",
+                "hybrid_graph_document_retrieval",
+                "alternate_qa_architecture",
+            ],
+            "holdout_rule": "sealed until implementation and thresholds are locked",
+        }
+
+    document_reasoning_compatibility_status = task137_status
+
+    def task135_get_graph(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        if not isinstance(payload, Mapping):
+            raise InferenceServiceError("GRAPH_LOOKUP_INVALID", "Request body must be an object")
+        session_id = payload.get("session_id")
+        graph_id = payload.get("graph_id")
+        if not isinstance(session_id, str) or not isinstance(graph_id, str):
+            raise InferenceServiceError("GRAPH_LOOKUP_REQUIRED", "session_id and graph_id are required")
+        try:
+            return self.document_lifecycle.get_graph(
+                session_id,
+                graph_id,
+                payload.get("version"),
+            )
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError("GRAPH_NOT_FOUND", str(exc), status_code=404) from exc
+
+    def task135_cleanup(self, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        payload = payload if isinstance(payload, Mapping) else {}
+        session_ids = payload.get("session_ids")
+        if session_ids is not None and not isinstance(session_ids, list):
+            raise InferenceServiceError(
+                "DOCUMENT_CLEANUP_INVALID",
+                "session_ids must be an array",
+                fields=["session_ids"],
+                status_code=400,
+            )
+        result = self.document_lifecycle.cleanup(
+            session_ids=session_ids if session_ids is not None else None
+        )
+        return {
+            "schema_version": 1,
+            "report": "task135_document_lifecycle_cleanup",
+            "task_id": 135,
+            "status": "complete",
+            **result,
+        }
+
+    def universal_framework_workflows(self) -> dict[str, Any]:
+        """List reproducible Task 134 workflow sessions when they are saved."""
+        candidates = (
+            self.root / "outputs" / "experiments" / "task134_universal_framework",
+            self.root / "examples" / "reproduction",
+        )
+        sessions: list[dict[str, Any]] = []
+        for directory in candidates:
+            if not directory.is_dir():
+                continue
+            for path in sorted(directory.glob("*.json")):
+                if "task134" not in path.name.lower() and "workflow" not in path.name.lower():
+                    continue
+                try:
+                    from src.evaluation.universal_framework import load_workflow_session
+                    report = load_workflow_session(path)
+                    sessions.append({
+                        "session_id": report["session"]["session_id"],
+                        "name": report["session"]["name"],
+                        "path": str(path.relative_to(self.root)),
+                        "status": report["status"],
+                    })
+                except (ValueError, KeyError, OSError, json.JSONDecodeError):
+                    continue
+        return {
+            "schema_version": 1,
+            "report": "task134_universal_framework_workflows",
+            "task_id": 134,
+            "status": "complete" if sessions else "unavailable",
+            "sessions": sessions,
+        }
+
+    universal_framework = universal_framework_workflows
+    task134_workflows = universal_framework_workflows
+
+    def task134_scenarios(self) -> dict[str, Any]:
+        """List checked-in and saved Task 134 reproducible scenarios."""
+        scenario_paths = (
+            self.root / "examples" / "reproduction" / "task134_scenario.json",
+            self.root / "examples" / "reproduction" / "task134_scenarios.json",
+        )
+        scenarios: list[dict[str, Any]] = []
+        for path in scenario_paths:
+            if not path.is_file():
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(data, Mapping):
+                candidates = data.get("scenarios") if isinstance(data.get("scenarios"), list) else [data]
+            elif isinstance(data, list):
+                candidates = data
+            else:
+                continue
+            for scenario in candidates:
+                if isinstance(scenario, Mapping):
+                    scenarios.append(dict(scenario))
+        return {
+            "schema_version": 1,
+            "report": "task134_universal_framework_scenarios",
+            "task_id": 134,
+            "status": "complete" if scenarios else "unavailable",
+            "scenarios": scenarios,
+        }
+
+    universal_framework_scenarios = task134_scenarios
+
+    def build_universal_framework_report(
+        self,
+        pipeline_report: Mapping[str, Any],
+        *,
+        name: str | None = None,
+        description: str | None = None,
+    ) -> dict[str, Any]:
+        """Convert a raw-source Task 109 report into a Task 134 session."""
+        from src.evaluation.universal_framework import build_task134_workflow_report
+        try:
+            return build_task134_workflow_report(
+                pipeline_report,
+                name=name,
+                description=description,
+            )
+        except (TypeError, ValueError) as exc:
+            raise InferenceServiceError(
+                "UNIVERSAL_WORKFLOW_INVALID",
+                str(exc),
+                status_code=400,
+            ) from exc
+
+    def universal_framework_report(
+        self,
+        payload: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        payload = payload if isinstance(payload, Mapping) else {}
+        pipeline_report = payload.get("pipeline_report")
+        if not isinstance(pipeline_report, Mapping) and payload.get("pipeline") == "task109_raw_source_to_selr":
+            pipeline_report = payload
+        if not isinstance(pipeline_report, Mapping):
+            raise InferenceServiceError(
+                "UNIVERSAL_WORKFLOW_INPUT_REQUIRED",
+                "A Task 109 pipeline report is required",
+                fields=["pipeline_report"],
+                status_code=400,
+            )
+        name = payload.get("name") if isinstance(payload.get("name"), str) else None
+        description = payload.get("description") if isinstance(payload.get("description"), str) else None
+        return self.build_universal_framework_report(
+            pipeline_report,
+            name=name,
+            description=description,
+        )
+
+    task134_report = universal_framework_report
+
+    def execute_universal_framework_workflow(
+        self,
+        payload: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Execute an unseen-source Task 134 workflow and persist the session."""
+        payload = payload if isinstance(payload, Mapping) else {}
+        if self._universal_runtime is None:
+            raise InferenceServiceError(
+                "UNIVERSAL_WORKFLOW_RUNTIME_UNAVAILABLE",
+                "A deployed SELR runtime is unavailable for Task 134 execution.",
+                status_code=503,
+            )
+
+        ingestion_value = payload.get("ingestion_config")
+        questions_value = payload.get("questions")
+        scenario_name = payload.get("scenario")
+
+        if not isinstance(ingestion_value, str) or not ingestion_value.strip():
+            scenario = next(
+                (
+                    item
+                    for item in self.task134_scenarios()["scenarios"]
+                    if scenario_name is None
+                    or item.get("name") == scenario_name
+                    or item.get("scenario_id") == scenario_name
+                ),
+                None,
+            )
+            if scenario is None:
+                raise InferenceServiceError(
+                    "UNIVERSAL_WORKFLOW_SCENARIO_INVALID",
+                    "A valid scenario or ingestion_config is required.",
+                    fields=["scenario", "ingestion_config"],
+                    status_code=400,
+                )
+            ingestion_value = scenario.get("ingestion_config")
+            if questions_value is None:
+                questions_value = scenario.get("questions")
+
+        def resolve_repo_path(value: Any, field: str) -> Path:
+            if not isinstance(value, str) or not value.strip():
+                raise InferenceServiceError(
+                    "UNIVERSAL_WORKFLOW_INPUT_INVALID",
+                    f"{field} must be a repository-relative path.",
+                    fields=[field],
+                    status_code=400,
+                )
+            candidate = Path(value)
+            resolved = candidate.resolve() if candidate.is_absolute() else (self.root / candidate).resolve()
+            if resolved != self.root and self.root not in resolved.parents:
+                raise InferenceServiceError(
+                    "UNIVERSAL_WORKFLOW_PATH_OUTSIDE_REPOSITORY",
+                    f"{field} must remain inside the repository.",
+                    fields=[field],
+                    status_code=400,
+                )
+            if not resolved.is_file():
+                raise InferenceServiceError(
+                    "UNIVERSAL_WORKFLOW_INPUT_NOT_FOUND",
+                    f"{field} was not found: {value}",
+                    fields=[field],
+                    status_code=404,
+                )
+            return resolved
+
+        ingestion_config = resolve_repo_path(ingestion_value, "ingestion_config")
+        if isinstance(questions_value, list):
+            questions: Any = questions_value
+        else:
+            questions = resolve_repo_path(questions_value, "questions")
+
+        explain = payload.get("explain")
+        if not isinstance(explain, bool):
+            explain = True
+        name = payload.get("name") if isinstance(payload.get("name"), str) else None
+        description = payload.get("description") if isinstance(payload.get("description"), str) else None
+
+        from src.evaluation.universal_framework import execute_task134_workflow
+        try:
+            report = execute_task134_workflow(
+                ingestion_config,
+                questions,
+                self._universal_runtime,
+                explain=explain,
+                name=name,
+                description=description,
+            )
+        except (OSError, TypeError, ValueError, ImportError, json.JSONDecodeError) as exc:
+            raise InferenceServiceError(
+                "UNIVERSAL_WORKFLOW_EXECUTION_FAILED",
+                str(exc),
+                status_code=422,
+            ) from exc
+
+        destination = (
+            self.root
+            / "outputs"
+            / "experiments"
+            / "task134_universal_framework"
+            / f"{report['session']['session_id']}.json"
+        )
+        from src.evaluation.universal_framework import save_workflow_session
+        save_workflow_session(report, destination)
+        report["session"]["path"] = destination.relative_to(self.root).as_posix()
+        return report
+
+    universal_workflow_execute = execute_universal_framework_workflow
+    task134_execute = execute_universal_framework_workflow
+
+    def save_universal_framework_session(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        session_name: str | None = None,
+    ) -> dict[str, Any]:
+        report = self.universal_framework_report(payload)
+        destination = (
+            self.root
+            / "outputs"
+            / "experiments"
+            / "task134_universal_framework"
+            / f"{report['session']['session_id']}.json"
+        )
+        from src.evaluation.universal_framework import save_workflow_session
+        save_workflow_session(report, destination)
+        report["session"]["path"] = destination.relative_to(self.root).as_posix()
+        return report
+
+    def ingestion_capabilities(self) -> dict[str, Any]:
+        return {
+            "schema_version": 1,
+            "task_id": 125,
+            "status": "complete",
+            "supported_source_types": [
+                "txt", "pdf", "docx", "csv", "json", "document", "extracted_text"
+            ],
+            "supported_adapters": [
+                {"source_type": kind, "pdf_aware": kind == "pdf"}
+                for kind in ("txt", "pdf", "docx", "csv", "json", "document", "extracted_text")
+            ],
+        }
+
+    def ingest_raw_sources(self, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        """Persist a browser/API source bundle and run the Phase 11 ingestion pipeline."""
+        from src.ingestion.source_adapters import resolve_source_type
+
+        payload = payload if isinstance(payload, Mapping) else {}
+        sources = payload.get("sources")
+        if not isinstance(sources, list) or not sources:
+            raise InferenceServiceError(
+                "INGESTION_SOURCES_REQUIRED",
+                "Provide at least one source document.",
+                fields=["sources"],
+                status_code=400,
+            )
+
+        output_dir = self.root / "outputs" / "experiments" / "task125_ingestion"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        bundle_id = hashlib.sha256(
+            json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+        ).hexdigest()[:20]
+        upload_dir = output_dir / bundle_id
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        config_sources: list[dict[str, Any]] = []
+
+        suffixes = {
+            "txt": ".txt", "pdf": ".pdf", "docx": ".docx", "document": ".docx",
+            "csv": ".csv", "json": ".json", "extracted_text": ".txt", "news": ".json",
+        }
+        for index, source in enumerate(sources):
+            if not isinstance(source, Mapping):
+                raise InferenceServiceError("INGESTION_SOURCE_INVALID", f"sources[{index}] must be an object.")
+            name = source.get("name") or source.get("source_name") or f"source_{index + 1}"
+            if not isinstance(name, str) or not name.strip():
+                raise InferenceServiceError("INGESTION_SOURCE_INVALID", f"sources[{index}] has an invalid name.")
+            requested_kind = source.get("source_type") or source.get("type")
+            if requested_kind:
+                kind = str(requested_kind).lower()
+            elif Path(name).suffix:
+                try:
+                    kind = resolve_source_type(Path(name))
+                except ValueError as exc:
+                    raise InferenceServiceError(
+                        "INGESTION_SOURCE_TYPE_UNSUPPORTED",
+                        str(exc),
+                        fields=["source_type"],
+                        status_code=400,
+                    ) from exc
+            else:
+                kind = "txt"
+            if kind == "docx":
+                kind = "document"
+            if kind not in suffixes:
+                raise InferenceServiceError(
+                    "INGESTION_SOURCE_TYPE_UNSUPPORTED",
+                    f"Unsupported source type: {kind}",
+                    fields=["source_type"],
+                    status_code=400,
+                )
+            safe_name = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in name).strip("._") or f"source_{index + 1}"
+            path = upload_dir / f"{index + 1}_{safe_name}"
+            expected_suffix = suffixes[kind]
+            current_suffix = path.suffix.lower()
+            compatible = (
+                (kind in ("json", "news") and current_suffix in (".json", ".jsonl"))
+                or (kind == "csv" and current_suffix == ".csv")
+                or (kind == "txt" and current_suffix in (".txt", ".text", ".md"))
+                or (kind == "extracted_text" and current_suffix in (".txt", ".text", ".md"))
+                or (kind == "pdf" and current_suffix == ".pdf")
+                or (kind == "document" and current_suffix in (".docx", ".md", ".pdf"))
+                or (kind == "docx" and current_suffix == ".docx")
+            )
+            if not compatible:
+                path = path.with_suffix(expected_suffix)
+
+            content = source.get("content")
+            encoded = source.get("base64")
+            try:
+                if isinstance(encoded, str):
+                    path.write_bytes(base64.b64decode(encoded, validate=True))
+                elif isinstance(content, str):
+                    path.write_text(content, encoding="utf-8")
+                else:
+                    raise InferenceServiceError(
+                        "INGESTION_SOURCE_CONTENT_REQUIRED",
+                        f"sources[{index}] requires text content or base64 data.",
+                        fields=["content", "base64"],
+                    )
+            except (binascii.Error, UnicodeEncodeError) as exc:
+                raise InferenceServiceError("INGESTION_SOURCE_CONTENT_INVALID", str(exc)) from exc
+
+            item: dict[str, Any] = {
+                "path": str(path.resolve()).replace("\\", "/"),
+                "source_type": kind,
+                "source_name": name,
+            }
+            for field in ("anchor_date", "original_source_id"):
+                if source.get(field) is not None:
+                    item[field] = source[field]
+            config_sources.append(item)
+
+        config = {
+            "schema_version": 1,
+            "sources": config_sources,
+            "entity_catalog": payload.get("entity_catalog", {}) if isinstance(payload.get("entity_catalog"), Mapping) else {},
+            "default_anchor_date": payload.get("default_anchor_date"),
+            "allow_generated_entities": payload.get("allow_generated_entities", True),
+            "on_failure": payload.get("on_failure", "continue"),
+            "stop_after": payload.get("stop_after", "graph"),
+        }
+        config_path = upload_dir / "ingestion_config.json"
+        config_path.write_text(json.dumps(config, indent=2, sort_keys=True), encoding="utf-8")
+        from src.ingestion.ingestion_pipeline import run_ingestion_config
+        requested_session_id = payload.get("session_id")
+        if requested_session_id is not None and (
+            not isinstance(requested_session_id, str) or not requested_session_id.strip()
+        ):
+            raise InferenceServiceError(
+                "INGESTION_SESSION_INVALID",
+                "session_id must be a non-empty string.",
+                fields=["session_id"],
+                status_code=400,
+            )
+        session_id = requested_session_id.strip() if isinstance(requested_session_id, str) else None
+        if session_id is None:
+            session_id = self.document_lifecycle.create_session(
+                name=f"Ingestion session {bundle_id}",
+            )["session_id"]
+        else:
+            try:
+                self.document_lifecycle.restore_session(session_id)
+            except (TypeError, ValueError):
+                self.document_lifecycle.create_session(session_id=session_id)
+        try:
+            report = run_ingestion_config(
+                config_path,
+                document_lifecycle=self.document_lifecycle,
+                session_id=session_id,
+            )
+        except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise InferenceServiceError("INGESTION_EXECUTION_FAILED", str(exc), status_code=422) from exc
+        report["task_id"] = 125
+        report["report"] = "task125_ingestion_workspace"
+        report["bundle_id"] = bundle_id
+        report["config_path"] = str(config_path.relative_to(self.root)).replace("\\", "/")
+        canonical = json.dumps(report, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        report["sha256"] = hashlib.sha256(canonical).hexdigest()
+        return report
+
+    def pipeline_explorer_report(self, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        payload = payload if isinstance(payload, Mapping) else {}
+        report = payload.get("pipeline_report")
+        if not isinstance(report, Mapping):
+            report = payload if payload.get("pipeline") == "task109_raw_source_to_selr" else None
+        if not isinstance(report, Mapping):
+            raise InferenceServiceError(
+                "PIPELINE_REPORT_REQUIRED",
+                "A raw-source Task 109 pipeline report is required.",
+                fields=["pipeline_report"],
+                status_code=400,
+            )
+        ingestion = report.get("ingestion") if isinstance(report.get("ingestion"), Mapping) else {}
+        execution = report.get("execution") if isinstance(report.get("execution"), Mapping) else {}
+        stages = [
+            "raw_source", "extraction", "temporal_normalization", "graph_construction",
+            "retrieval", "encoder", "selr", "answer", "explanation",
+        ]
+        return {
+            "schema_version": 1,
+            "task_id": 129,
+            "report": "task129_pipeline_explorer",
+            "status": "complete" if ingestion and execution else "partial",
+            "stages": stages,
+            "source_documents": ingestion.get("sources", []) if isinstance(ingestion.get("sources"), list) else [],
+            "ingestion": ingestion,
+            "execution": execution,
+            "graph_visualization": ingestion.get("graph_visualization", {}),
+            "queries": report.get("queries", []) if isinstance(report.get("queries"), list) else [],
+            "provenance": report.get("provenance", {}),
+            "provenance_drilldown": report.get("provenance_drilldown", {}),
+            "explanation_audit": self.explanation_audit_report(report),
+        }
+
+    def provenance_drilldown_report(self, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        payload = payload if isinstance(payload, Mapping) else {}
+        report = payload.get("pipeline_report")
+        if not isinstance(report, Mapping):
+            report = payload.get("source_pipeline")
+        if not isinstance(report, Mapping):
+            raise InferenceServiceError("PROVENANCE_REPORT_REQUIRED", "A pipeline report is required.", status_code=400)
+        drilldown = report.get("provenance_drilldown")
+        if not isinstance(drilldown, Mapping):
+            from src.pipeline_provenance import build_provenance_drilldown
+            try:
+                drilldown = build_provenance_drilldown(report)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise InferenceServiceError("PROVENANCE_NOT_AVAILABLE", str(exc), status_code=404) from exc
+        qa_id = payload.get("qa_id")
+        return {
+            "schema_version": 1,
+            "task_id": 127,
+            "report": "task127_provenance_drilldown",
+            "status": "complete",
+            "qa_id": qa_id,
+            "drilldown": drilldown,
+        }
+
+    def explanation_audit_report(self, report: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        report = report if isinstance(report, Mapping) else {}
+        rows = report.get("queries") if isinstance(report.get("queries"), list) else []
+        explanations: list[Mapping[str, Any]] = []
+        for row in rows:
+            if isinstance(row, Mapping) and isinstance(row.get("explanation"), Mapping):
+                explanations.append(row["explanation"])
+        statuses = {str(item.get("status", "unavailable")) for item in explanations}
+        metrics = [
+            item.get("evaluation")
+            for item in explanations
+            if isinstance(item.get("evaluation"), Mapping)
+        ]
+        aggregate = {}
+        for field in ("factual_edge_support", "temporal_consistency", "supporting_path_validity"):
+            values = [
+                metric[field] for metric in metrics
+                if isinstance(metric, Mapping) and isinstance(metric.get(field), (int, float))
+            ]
+            aggregate[field] = sum(values) / len(values) if values else None
+        return {
+            "schema_version": 1,
+            "task_id": 130,
+            "report": "task130_explanation_audit",
+            "status": "evaluated" if metrics else ("unavailable" if not explanations else "unverified"),
+            "explanation_states": sorted(statuses),
+            "claim_evidence": [
+                {
+                    "qa_id": row.get("qa_id"),
+                    "explanation": row.get("explanation"),
+                    "retrieval": row.get("retrieval"),
+                }
+                for row in rows if isinstance(row, Mapping)
+            ],
+            "metrics": aggregate,
+        }
+
+    def extraction_quality_report(self, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        payload = payload if isinstance(payload, Mapping) else {}
+        ingestion = payload.get("ingestion")
+        if not isinstance(ingestion, Mapping):
+            report = payload.get("pipeline_report")
+            ingestion = report.get("ingestion") if isinstance(report, Mapping) else None
+        if not isinstance(ingestion, Mapping):
+            raise InferenceServiceError(
+                "EXTRACTION_REPORT_REQUIRED",
+                "An ingestion report is required.",
+                fields=["ingestion"],
+                status_code=400,
+            )
+        records = ingestion.get("extraction_records")
+        records = records if isinstance(records, list) else []
+        failures = ingestion.get("failures")
+        failures = failures if isinstance(failures, list) else []
+        stages = ingestion.get("stages")
+        stages = stages if isinstance(stages, Mapping) else {}
+        confidences = [
+            record.get("confidence")
+            for record in records
+            if isinstance(record, Mapping) and isinstance(record.get("confidence"), (int, float))
+        ]
+        return {
+            "schema_version": 1,
+            "task_id": 128,
+            "report": "task128_extraction_quality",
+            "status": "complete",
+            "accepted_record_count": len(records),
+            "failure_count": len(failures),
+            "failure_categories": dict(sorted({
+                key: sum(
+                    1 for failure in failures
+                    if isinstance(failure, Mapping)
+                    and f"{failure.get('stage')}:{failure.get('reason')}" == key
+                )
+                for key in {
+                    f"{failure.get('stage')}:{failure.get('reason')}"
+                    for failure in failures if isinstance(failure, Mapping)
+                }
+            }.items())),
+            "confidence": {
+                "count": len(confidences),
+                "minimum": min(confidences) if confidences else None,
+                "maximum": max(confidences) if confidences else None,
+                "mean": sum(confidences) / len(confidences) if confidences else None,
+            },
+            "graph_statistics": {
+                "node_count": ingestion.get("node_count"),
+                "edge_count": ingestion.get("edge_count"),
+                "fact_count": ingestion.get("fact_count"),
+                "temporal_coverage": ingestion.get("temporal_coverage"),
+                "duplicate_resolution": ingestion.get("duplicate_resolution"),
+            },
+            "stages": dict(stages),
+            "quality_separated_from_qa": True,
+        }
+
+    def source_agnostic_report(self, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        payload = payload if isinstance(payload, Mapping) else {}
+        reports = payload.get("reports")
+        if not isinstance(reports, list):
+            report = payload.get("pipeline_report")
+            ingestion = report.get("ingestion") if isinstance(report, Mapping) else payload.get("ingestion")
+            ingestion = ingestion if isinstance(ingestion, Mapping) else {}
+            sources = ingestion.get("sources") if isinstance(ingestion.get("sources"), list) else []
+            reports = [
+                {
+                    "source_name": source.get("source_name"),
+                    "source_type": source.get("source_type"),
+                    "requested_source_type": source.get("requested_source_type"),
+                    "validation": source.get("validation"),
+                    "status": source.get("validation", {}).get("status") if isinstance(source.get("validation"), Mapping) else "unknown",
+                }
+                for source in sources if isinstance(source, Mapping)
+            ]
+        return {
+            "schema_version": 1,
+            "task_id": 131,
+            "report": "task131_source_agnostic_processing",
+            "status": "complete" if reports else "unavailable",
+            "source_reports": reports,
+            "supported_source_types": self.ingestion_capabilities()["supported_source_types"],
+            "heterogeneous": len({
+                report.get("source_type") for report in reports if isinstance(report, Mapping)
+            }) > 1,
+        }
+
+    def gold_extracted_comparison_report(self, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        payload = payload if isinstance(payload, Mapping) else {}
+        comparison = payload.get("task132_comparison")
+        report = payload.get("comparison_report")
+        if not isinstance(comparison, Mapping) and isinstance(report, Mapping):
+            comparison = report.get("task132_comparison")
+        if not isinstance(comparison, Mapping):
+            candidates = (
+                self.root / "outputs" / "experiments" / "extracted_graph_qa" / "report.json",
+                self.root / "outputs" / "experiments" / "task132_gold_extracted" / "report.json",
+            )
+            source_report = None
+            for path in candidates:
+                if path.is_file():
+                    try:
+                        source_report = json.loads(path.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    if isinstance(source_report, Mapping):
+                        comparison = source_report.get("task132_comparison")
+                        break
+        if not isinstance(comparison, Mapping):
+            return {
+                "schema_version": 1,
+                "task_id": 132,
+                "report": "task132_gold_extracted_comparison",
+                "status": "unavailable",
+                "comparison": None,
+            }
+        return {
+            "schema_version": 1,
+            "task_id": 132,
+            "report": "task132_gold_extracted_comparison",
+            "status": "complete",
+            "comparison": comparison,
+        }
+
+    def system_benchmark_report(self) -> dict[str, Any]:
+        """Load the checked-in Task 112 pipeline benchmark for Task 133."""
+        candidates = (
+            self.root / "outputs" / "experiments" / "task112_pipeline_benchmark" / "report.json",
+            self.root / "outputs" / "experiments" / "pipeline_benchmark" / "report.json",
+        )
+        for report_path in candidates:
+            if not report_path.is_file():
+                continue
+            checksum_path = report_path.with_name(report_path.name + ".sha256")
+            if checksum_path.is_file():
+                expected = checksum_path.read_text(encoding="utf-8").strip()
+                actual = hashlib.sha256(report_path.read_bytes()).hexdigest()
+                if expected != actual:
+                    raise InferenceServiceError(
+                        "SYSTEM_BENCHMARK_INVALID",
+                        "The system-benchmark artifact checksum is invalid",
+                        status_code=500,
+                    )
+            with report_path.open("r", encoding="utf-8") as handle:
+                pipeline_report = json.load(handle)
+            from src.evaluation.system_benchmark import build_system_benchmark_report
+            if not isinstance(pipeline_report, Mapping):
+                raise InferenceServiceError(
+                    "SYSTEM_BENCHMARK_INVALID",
+                    "The system-benchmark artifact is not a JSON object",
+                    status_code=500,
+                )
+            try:
+                return build_system_benchmark_report(pipeline_report)
+            except ValueError as exc:
+                raise InferenceServiceError(
+                    "SYSTEM_BENCHMARK_INVALID", str(exc), status_code=500,
+                ) from exc
+        return {
+            "status": "unavailable",
+            "schema_version": 1,
+            "report": "task133_system_benchmark_dashboard",
+            "task_id": 133,
+            "task133_benchmark": {
+                "schema_version": 1, "task_id": 133, "status": "unavailable",
+                "source": {"kind": "stored_artifact", "is_live": False, "label": "Stored benchmark artifact"},
+                "latency": {}, "memory": {"stages": {}, "process_peak_rss_bytes": None},
+                "throughput": {}, "cache": {}, "cache_statistics": {},
+                "host": {}, "workload": {}, "measurement_scope": {},
+                "model_provenance": {}, "input_sha256": {},
+            },
+        }
+
+    system_benchmark = system_benchmark_report
+    get_system_benchmark = system_benchmark_report
+
+    def live_system_benchmark(
+        self,
+        payload: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Run a real, bounded retrieval benchmark against a loaded graph."""
+        payload = payload if isinstance(payload, Mapping) else {}
+        dataset_id = str(payload.get("dataset_id") or DEFAULT_DATASET_ID)
+        if dataset_id not in self._datasets:
+            raise InferenceServiceError(
+                "LIVE_BENCHMARK_DATASET_UNAVAILABLE",
+                "No live benchmark dataset is loaded",
+                fields=["dataset_id"],
+                status_code=409,
+            )
+
+        dataset = self._datasets[dataset_id]
+        graph_version = str(
+            payload.get("graph_version")
+            or next(iter(sorted(dataset["graph_versions"])))
+        )
+        graph = dataset["graph_versions"].get(graph_version)
+        if graph is None:
+            raise InferenceServiceError(
+                "LIVE_BENCHMARK_GRAPH_UNAVAILABLE",
+                "No live benchmark graph is loaded for the requested version",
+                fields=["graph_version"],
+                status_code=409,
+            )
+
+        qa_records = list(dataset["qa_by_id"].values())
+        qa_limit = payload.get("max_queries", 100)
+        if isinstance(qa_limit, bool) or not isinstance(qa_limit, int):
+            raise InferenceServiceError(
+                "LIVE_BENCHMARK_INVALID",
+                "max_queries must be a positive integer",
+                fields=["max_queries"],
+                status_code=400,
+            )
+        if qa_limit < 1 or qa_limit > 100:
+            raise InferenceServiceError(
+                "LIVE_BENCHMARK_INVALID",
+                "max_queries must be between 1 and 100",
+                fields=["max_queries"],
+                status_code=400,
+            )
+        qa_records = qa_records[:qa_limit]
+        if not qa_records:
+            raise InferenceServiceError(
+                "LIVE_BENCHMARK_QUERIES_UNAVAILABLE",
+                "The selected dataset has no QA records to measure",
+                status_code=409,
+            )
+
+        retrieval_samples: list[float] = []
+        overall_samples: list[float] = []
+        cache_keys: set[str] = set()
+        cache_hits = 0
+        tracemalloc.start()
+        try:
+            from src.retrieval.retrieval_utils import retrieval_cache_key
+
+            before_heap, _ = tracemalloc.get_traced_memory()
+            for qa_record in qa_records:
+                overall_start = perf_counter_ns()
+                qa_split = qa_record.get("split")
+                split = qa_split if qa_split in {"train", "validation", "test"} else "test"
+                cache_key = retrieval_cache_key(
+                    dataset_id,
+                    graph_version,
+                    split,
+                    qa_record,
+                    settings=DEFAULT_RETRIEVAL_SETTINGS,
+                )
+                if cache_key in cache_keys:
+                    cache_hits += 1
+                else:
+                    cache_keys.add(cache_key)
+
+                retrieval_start = perf_counter_ns()
+                retrieve_subgraph(
+                    graph,
+                    qa_record,
+                    graph_id=graph_version,
+                    settings=DEFAULT_RETRIEVAL_SETTINGS,
+                )
+                retrieval_samples.append(
+                    (perf_counter_ns() - retrieval_start) / 1_000_000
+                )
+                overall_samples.append(
+                    (perf_counter_ns() - overall_start) / 1_000_000
+                )
+            _, peak_heap = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        def latency(values: list[float]) -> dict[str, Any]:
+            observed = sorted(values)
+            if not observed:
+                return {"median_ms": None, "p95_ms": None, "samples_ms": []}
+            return {
+                "median_ms": statistics.median(observed),
+                "p95_ms": observed[math.ceil(0.95 * len(observed)) - 1],
+                "samples_ms": values,
+            }
+
+        stages: dict[str, dict[str, Any]] = {
+            name: {"median_ms": None, "p95_ms": None, "samples_ms": []}
+            for name in (
+                "extraction",
+                "graph_construction",
+                "retrieval",
+                "reasoning",
+                "explanation",
+            )
+        }
+        stages["retrieval"] = latency(retrieval_samples)
+        median_overall = statistics.median(overall_samples)
+        cache_statistics = {
+            "available": True,
+            "kind": "retrieval_key_observation",
+            "enabled": False,
+            "hits": cache_hits,
+            "misses": len(cache_keys),
+            "size": 0,
+            "evictions": 0,
+            "note": "Retrieval executed without a runtime cache; cache keys measure repeated live queries.",
+        }
+        from src.evaluation.system_benchmark import build_live_system_benchmark_report
+
+        return build_live_system_benchmark_report(
+            stages=stages,
+            overall_latency=latency(overall_samples),
+            memory={
+                "process_peak_rss_bytes": None,
+                "stages": {
+                    "retrieval": {
+                        "python_heap_peak_increment_bytes": max(
+                            0, peak_heap - before_heap
+                        ),
+                    }
+                },
+            },
+            throughput={
+                "queries_per_second": (
+                    len(qa_records) / (median_overall / 1000)
+                    if median_overall > 0 else None
+                ),
+                "answered_queries": 0,
+                "queries": len(qa_records),
+                "repetitions": 1,
+            },
+            cache_statistics=cache_statistics,
+            host={
+                "platform": platform.platform(),
+                "architecture": platform.machine(),
+                "python": platform.python_version(),
+                "device": "cpu",
+            },
+            workload={
+                "warmups": 0,
+                "repetitions": 1,
+                "queries": len(qa_records),
+                "answered_queries": 0,
+                "dataset_id": dataset_id,
+                "graph_version": graph_version,
+            },
+            measurement_scope={
+                "live": "Real retrieval and wall-clock retrieval latency for loaded graph data.",
+                "extraction": "Not measured because the graph is already loaded.",
+                "graph_construction": "Not measured because the graph is already loaded.",
+                "reasoning": "Not measured in the live retrieval-only benchmark.",
+                "explanation": "Not measured in the live retrieval-only benchmark.",
+            },
+        )
+
+    get_live_system_benchmark = live_system_benchmark
+
+    def export_system_benchmark_report(
+        self,
+        export_format: str = "diagnostic",
+    ) -> dict[str, Any]:
+        if export_format not in {"summary", "diagnostic"}:
+            raise InferenceServiceError(
+                "SYSTEM_BENCHMARK_EXPORT_FORMAT_INVALID",
+                "format must be summary or diagnostic",
+                fields=["format"],
+                status_code=400,
+            )
+        report = self.system_benchmark_report()
+        if report.get("status") == "unavailable":
+            return dict(report)
+        from src.evaluation.system_benchmark import (
+            build_system_benchmark_diagnostic_report,
+            build_system_benchmark_summary,
+        )
+
+        builder = (
+            build_system_benchmark_summary
+            if export_format == "summary"
+            else build_system_benchmark_diagnostic_report
+        )
+        try:
+            return builder(report)
+        except ValueError as exc:
+            raise InferenceServiceError(
+                "SYSTEM_BENCHMARK_INVALID",
+                str(exc),
+                status_code=500,
+            ) from exc
+
+    export_system_benchmark = export_system_benchmark_report
 
     def _run_checkpoint(
         self,
@@ -1669,6 +3210,180 @@ def create_app(service: InferenceService | None = None):
     @app.get("/api/failure-cases")
     async def failure_cases() -> dict[str, Any]:
         return resolved_service.failure_cases()
+
+    @app.get("/api/ingestion/capabilities")
+    @app.get("/api/source-adapters")
+    async def ingestion_capabilities() -> dict[str, Any]:
+        return resolved_service.ingestion_capabilities()
+
+    @app.post("/api/ingestion")
+    @app.post("/api/ingestion/run")
+    async def ingestion(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.ingest_raw_sources(payload)
+
+    @app.post("/api/pipeline/explorer")
+    @app.post("/api/pipeline-explorer")
+    async def pipeline_explorer(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.pipeline_explorer_report(payload)
+
+    @app.post("/api/provenance")
+    @app.post("/api/provenance/drilldown")
+    async def provenance(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.provenance_drilldown_report(payload)
+
+    @app.post("/api/extraction-quality")
+    async def extraction_quality(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.extraction_quality_report(payload)
+
+    @app.post("/api/explanation-audit")
+    async def explanation_audit(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        payload = payload or {}
+        report = payload.get("pipeline_report") or payload
+        return resolved_service.explanation_audit_report(report)
+
+    @app.post("/api/source-agnostic")
+    @app.get("/api/source-agnostic")
+    async def source_agnostic(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.source_agnostic_report(payload)
+
+    @app.post("/api/gold-extracted-comparison")
+    @app.get("/api/gold-extracted-comparison")
+    async def gold_extracted(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.gold_extracted_comparison_report(payload)
+
+    @app.get("/api/universal-workflow")
+    @app.get("/api/universal-framework")
+    @app.get("/api/task134")
+    async def universal_workflows() -> dict[str, Any]:
+        return resolved_service.universal_framework_workflows()
+
+    @app.post("/api/universal-workflow")
+    @app.post("/api/universal-framework")
+    @app.post("/api/task134")
+    async def universal_workflow(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.save_universal_framework_session(payload or {})
+
+    @app.post("/api/universal-workflow/report")
+    @app.post("/api/universal-framework/report")
+    async def universal_workflow_report(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.universal_framework_report(payload)
+
+    @app.post("/api/universal-workflow/execute")
+    @app.post("/api/universal-framework/execute")
+    @app.post("/api/task134/execute")
+    async def universal_workflow_execute(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.execute_universal_framework_workflow(payload)
+    @app.get("/api/universal-workflow/scenarios")
+    @app.get("/api/universal-framework/scenarios")
+    @app.get("/api/task134/scenarios")
+    async def universal_workflow_scenarios() -> dict[str, Any]:
+        return resolved_service.task134_scenarios()
+
+    @app.get("/api/document-lifecycle")
+    @app.get("/api/task135")
+    async def document_lifecycle_status() -> dict[str, Any]:
+        return resolved_service.task135_lifecycle()
+
+    @app.post("/api/document-lifecycle/session")
+    @app.post("/api/task135/session")
+    async def document_lifecycle_create(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.task135_create_session(payload)
+
+    @app.post("/api/document-lifecycle/session/restore")
+    @app.post("/api/task135/session/restore")
+    async def document_lifecycle_restore(payload: dict[str, Any]) -> dict[str, Any]:
+        return resolved_service.task135_restore_session(payload)
+
+    @app.post("/api/document-lifecycle/document")
+    @app.post("/api/task135/document")
+    async def document_lifecycle_document(payload: dict[str, Any]) -> dict[str, Any]:
+        return resolved_service.task135_persist_document(payload)
+
+    @app.post("/api/document-lifecycle/extraction")
+    @app.post("/api/task135/extraction")
+    async def document_lifecycle_extraction(payload: dict[str, Any]) -> dict[str, Any]:
+        return resolved_service.task135_persist_extraction(payload)
+
+    @app.post("/api/document-lifecycle/graph")
+    @app.post("/api/task135/graph")
+    async def document_lifecycle_graph(payload: dict[str, Any]) -> dict[str, Any]:
+        return resolved_service.task135_persist_graph(payload)
+
+    @app.post("/api/document-lifecycle/graph/get")
+    @app.post("/api/task135/graph/get")
+    async def document_lifecycle_get_graph(payload: dict[str, Any]) -> dict[str, Any]:
+        return resolved_service.task135_get_graph(payload)
+
+    @app.post("/api/document-lifecycle/cleanup")
+    @app.post("/api/task135/cleanup")
+    async def document_lifecycle_cleanup(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.task135_cleanup(payload)
+
+    @app.get("/api/active-graphs")
+    @app.get("/api/task136")
+    async def active_graph_registry(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.task136_graph_registry(payload)
+
+    @app.post("/api/active-graphs/register")
+    @app.post("/api/task136/register")
+    async def active_graph_register(payload: dict[str, Any]) -> dict[str, Any]:
+        return resolved_service.task136_register_graph(payload)
+
+    @app.post("/api/active-graphs")
+    @app.post("/api/active-graphs/list")
+    @app.post("/api/task136/list")
+    async def active_graph_list(payload: dict[str, Any]) -> dict[str, Any]:
+        return resolved_service.task136_list_graphs(payload)
+
+    @app.post("/api/active-graphs/get")
+    @app.post("/api/task136/get")
+    async def active_graph_get(payload: dict[str, Any]) -> dict[str, Any]:
+        return resolved_service.task136_lookup_graph(payload)
+
+    @app.get("/api/document-compatibility")
+    @app.get("/api/task137")
+    async def task137_status() -> dict[str, Any]:
+        return resolved_service.task137_status()
+
+    @app.post("/api/document-compatibility/spec")
+    @app.post("/api/task137/spec")
+    async def task137_benchmark_spec(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.task137_benchmark_spec(payload)
+
+    @app.post("/api/document-compatibility/evaluate")
+    @app.post("/api/task137/evaluate")
+    async def task137_evaluate(payload: dict[str, Any]) -> dict[str, Any]:
+        return resolved_service.task137_evaluate(payload)
+
+    @app.post("/api/document-compatibility/decision")
+    @app.post("/api/task137/decision")
+    async def task137_decision(payload: dict[str, Any]) -> dict[str, Any]:
+        return resolved_service.task137_architecture_decision(payload)
+
+    @app.post("/api/document-compatibility/report")
+    @app.post("/api/task137/report")
+    async def task137_report(payload: dict[str, Any]) -> dict[str, Any]:
+        return resolved_service.task137_report(payload)
+
+    @app.post("/api/task137/run")
+    async def task137_run(payload: dict[str, Any]) -> dict[str, Any]:
+        return resolved_service.task137_run(payload)
+
+    @app.get("/api/system-benchmark")
+    @app.get("/api/benchmark")
+    @app.get("/api/benchmarks")
+    async def system_benchmark() -> dict[str, Any]:
+        return resolved_service.system_benchmark_report()
+
+    @app.post("/api/system-benchmark/live")
+    @app.post("/api/benchmark/live")
+    async def live_system_benchmark(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return resolved_service.live_system_benchmark(payload)
+
+    @app.get("/api/system-benchmark/export")
+    @app.get("/api/benchmark/export")
+    async def export_system_benchmark(format: str = "diagnostic") -> dict[str, Any]:
+        return resolved_service.export_system_benchmark_report(format)
 
     return app
 

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  buildIngestionModel,
+  sendIngestion,
   buildExplanationModel,
   buildGeneratedExplanationModel,
   buildEvidenceGraph,
@@ -19,7 +21,186 @@ import {
   sendComparison,
   buildFailureCasesModel,
   sendFailureCases,
+  buildBenchmarkDashboardModel,
+  buildBenchmarkSummaryReport,
+  buildBenchmarkDiagnosticReport,
+  exportBenchmarkDashboardJson,
+  sendLiveSystemBenchmark,
+  buildUniversalWorkflowModel,
+  exportUniversalWorkflowSession,
+  sendUniversalWorkflowExecute,
+  loadUniversalWorkflowScenarios,
 } from "../src/inference/web/app.mjs";
+
+test("failed ingestion without a graph preserves actionable source errors", async () => {
+  const failure = {
+    source_name: "report.pdf",
+    stage: "event",
+    reason: "source_error",
+    detail: "PDF source could not be read",
+  };
+  const report = {
+    task_id: 125,
+    report: "task125_ingestion_workspace",
+    status: "failed",
+    failure_reason: "no_accepted_records",
+    failures: [failure],
+    stages: { extraction: { status: "complete_with_failures", completed: true } },
+  };
+  const model = await sendIngestion({}, async () => ({
+    ok: true,
+    json: async () => report,
+  }));
+  assert.deepEqual(model.graphVisualization, {});
+  assert.equal(model.failureReason, "no_accepted_records");
+  assert.deepEqual(model.statistics.failures, [failure]);
+  assert.deepEqual(buildIngestionModel({ ...report, stages: null }).stages, {});
+});
+
+test("Task 133 benchmark dashboard distinguishes stored measurements", () => {
+  const report = {
+    report: "task112_pipeline_benchmark",
+    host: { device: "cpu" },
+    workload: { queries: 2, repetitions: 25, answered_queries: 1 },
+    stages: {
+      extraction: { median_ms: 10, p95_ms: 12, python_heap_peak_increment_bytes: 100 },
+      graph_construction: { median_ms: 5, p95_ms: 6 },
+      retrieval: { median_ms: 7, p95_ms: 8 },
+      reasoning: { median_ms: 20, p95_ms: 22 },
+      explanation: { median_ms: 9, p95_ms: 10 },
+    },
+    overall_latency: { median_ms: 51, p95_ms: 55 },
+    process_peak_rss_bytes: 1234,
+  };
+  const model = buildBenchmarkDashboardModel(report);
+  assert.equal(model.source.kind, "stored_artifact");
+  assert.equal(model.source.isLive, false);
+  assert.equal(model.latency.extraction.median_ms, 10);
+  assert.equal(model.memory.process_peak_rss_bytes, 1234);
+  assert.ok(model.throughput.queries_per_second > 0);
+  const summary = buildBenchmarkSummaryReport(model);
+  const diagnostic = buildBenchmarkDiagnosticReport(model);
+  assert.equal(summary.report, "task133_benchmark_summary");
+  assert.equal(summary.source.is_live, false);
+  assert.equal(summary.latency.explanation.median_ms, 9);
+  assert.equal(diagnostic.report, "task133_benchmark_diagnostic");
+  assert.equal(diagnostic.source_report, report);
+  assert.throws(() => buildBenchmarkDashboardModel({}), /complete Task 133/);
+  const unavailable = buildBenchmarkDashboardModel({
+    status: "unavailable",
+    task133_benchmark: {
+      schema_version: 1,
+      task_id: 133,
+      status: "unavailable",
+      source: { kind: "stored_artifact", is_live: false },
+    },
+  });
+  assert.equal(unavailable.status, "unavailable");
+  assert.throws(() => buildBenchmarkSummaryReport(unavailable), /complete Task 133/);
+  assert.equal(exportBenchmarkDashboardJson(report, { documentImpl: {} }), false);
+});
+
+test("Task 133 live benchmark posts and surfaces live reports", async () => {
+  const report = {
+    report: "task133_system_benchmark_dashboard",
+    task_id: 133,
+    task133_benchmark: {
+      schema_version: 1,
+      task_id: 133,
+      status: "complete",
+      source: { kind: "live_measurement", is_live: true, label: "Live measurement" },
+      latency: {
+        retrieval: { median_ms: 3, p95_ms: 4 },
+        extraction: { median_ms: null, p95_ms: null },
+      },
+      overall_latency: { median_ms: 5, p95_ms: 6 },
+      memory: { stages: {}, process_peak_rss_bytes: null },
+      throughput: { queries_per_second: 200, queries: 1, repetitions: 1 },
+      cache: { available: true, enabled: false, hits: 0, misses: 1 },
+      host: { device: "cpu" },
+      workload: { queries: 1 },
+    },
+  };
+  let request;
+  const body = await sendLiveSystemBenchmark(
+    { dataset_id: "ICEWS14", max_queries: 1 },
+    async (url, options) => {
+      request = { url, options };
+      return { ok: true, json: async () => report };
+    },
+  );
+  assert.equal(request.url, "/api/system-benchmark/live");
+  assert.equal(request.options.method, "POST");
+  assert.equal(body.task133_benchmark.source.is_live, true);
+});
+
+test("Task 134 workflow execution, model, and export are reproducible", async () => {
+  const report = {
+    schema_version: 1,
+    report: "task134_universal_framework_workflow",
+    task_id: 134,
+    status: "complete",
+    session: {
+      session_id: "workflow123",
+      name: "Unseen sources",
+      sha256: "abc",
+    },
+    validation: {
+      source_count: 3,
+      query_count: 2,
+      missing_stages: [],
+      available_stages: {
+        extraction: true,
+        graph_construction: true,
+        retrieval: true,
+        reasoning: true,
+        explanation: true,
+        provenance: true,
+        diagnostics: true,
+      },
+    },
+    stages: ["extraction", "graph_construction", "retrieval", "reasoning", "explanation", "provenance", "diagnostics"],
+    source_documents: [{ source_name: "article.json" }],
+    ingestion: { status: "complete", fact_count: 4 },
+    execution: { stage_timings_ms: { extraction: { calls: 1, total_ms: 2 } } },
+    queries: [{
+      qa_id: "q1",
+      prediction: { status: "ok" },
+      explanation: { status: "valid_generated_path" },
+      retrieval: { status: "complete" },
+    }],
+    provenance: { source_documents: [{ source_document_id: "source:1" }] },
+    provenance_drilldown: { "q1": {} },
+    model_provenance: { checkpoint_sha256: "def" },
+  };
+
+  const model = buildUniversalWorkflowModel(report);
+  assert.equal(model.status, "complete");
+  assert.equal(model.queries[0].qa_id, "q1");
+  assert.equal(exportUniversalWorkflowSession(model, { documentImpl: {} }), false);
+
+  let request;
+  const executed = await sendUniversalWorkflowExecute(
+    { scenario: "Previously unseen heterogeneous sources", explain: true },
+    async (url, options) => {
+      request = { url, options };
+      return { ok: true, json: async () => report };
+    },
+  );
+  assert.equal(request.url, "/api/universal-workflow/execute");
+  assert.equal(request.options.method, "POST");
+  assert.equal(JSON.parse(request.options.body).explain, true);
+  assert.equal(executed.task_id, 134);
+
+  const scenarios = await loadUniversalWorkflowScenarios(async (url) => {
+    assert.equal(url, "/api/task134/scenarios");
+    return {
+      ok: true,
+      json: async () => ({ status: "complete", scenarios: [{ name: "Unseen scenario" }] }),
+    };
+  });
+  assert.equal(scenarios[0].name, "Unseen scenario");
+});
 
 test("comparison payload and model preserve identical query and checkpoint states", () => {
   const payload = buildComparisonPayload({

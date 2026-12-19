@@ -38,3 +38,5 @@ def test_measurement_scopes_cover_only_executed_stages():
         assert 0 <= row["median_ms"] <= row["p95_ms"]
         assert row["python_heap_peak_increment_bytes"] >= 0
     assert len(report["overall_latency"]["samples_ms"]) == 2
+    assert report["cache_statistics"]["available"] is False
+    assert report["cache_statistics"]["enabled"] is False

@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Beyond Prediction - Temporal QA</title>
-    <link rel="stylesheet" href="/static/styles.css">
-    <script type="module" src="/static/app.mjs"></script>
+    <link rel="stylesheet" href="/static/styles.css?v=6">
+    <script type="module" src="/static/app.mjs?v=6"></script>
   </head>
   <body>
     <main>
@@ -102,6 +102,124 @@
         <h2 id="response-heading">Response</h2>
         <p id="request-status" role="status"></p>
         <div id="response-content"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="raw-ingestion-heading">
+        <h2 id="raw-ingestion-heading">Raw-source ingestion workspace</h2>
+        <p>
+          Upload TXT, PDF, DOCX, CSV, JSON, document, or extracted-text sources.
+          Files are parsed and preserved with source locators and stage-level status.
+        </p>
+        <form id="ingestion-form">
+          <div class="field-grid">
+            <label class="wide">
+              Source files
+              <input id="ingestion-files" type="file" accept=".txt,.text,.md,.pdf,.docx,.csv,.json" multiple>
+            </label>
+            <label>
+              Document adapter
+              <select id="ingestion-source-type">
+                <option value="">Detect from extension</option>
+                <option value="txt">TXT</option>
+                <option value="pdf">PDF</option>
+                <option value="document">DOCX/document</option>
+                <option value="csv">CSV</option>
+                <option value="json">JSON</option>
+                <option value="extracted_text">Extracted text</option>
+              </select>
+            </label>
+            <label>
+              Document reference date <span class="optional">(optional; YYYY-MM-DD)</span>
+              <input id="ingestion-anchor-date" type="date">
+              <span class="help">Use the publication or reference date for undated events and relative dates. Applies to all uploaded sources; never defaults to today.</span>
+            </label>
+            <label>
+              Failure policy
+              <select id="ingestion-failure-policy">
+                <option value="continue">Continue after failures</option>
+                <option value="fail">Stop on failures</option>
+              </select>
+            </label>
+          </div>
+          <div class="actions">
+            <button id="ingestion-submit" type="submit">Ingest sources and build graph</button>
+            <p id="ingestion-status" class="muted" role="status">No sources loaded.</p>
+          </div>
+        </form>
+        <div id="ingestion-result" aria-live="polite"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="phase12-analytics-heading">
+        <h2 id="phase12-analytics-heading">Provenance and extraction analytics</h2>
+        <p>
+          Inspect extraction quality, source adapters, provenance chains, explanation
+          faithfulness, and gold-versus-extracted graph comparisons.
+        </p>
+        <div class="actions">
+          <button id="source-agnostic-load" type="button">Load source comparison</button>
+          <button id="gold-extracted-load" type="button">Load gold/extracted comparison</button>
+        </div>
+        <p id="phase12-analytics-status" class="muted" role="status"></p>
+        <div id="extraction-quality-result"></div>
+        <div id="source-agnostic-result"></div>
+        <div id="gold-extracted-result"></div>
+      </section>
+
+      <section id="universal-workflow" class="panel" aria-labelledby="universal-workflow-heading">
+        <h2 id="universal-workflow-heading">Complete universal-framework workflow</h2>
+        <p>Load a Task 109 raw-source-to-SELR report to inspect extraction, graph construction, retrieval, reasoning, explanation, provenance, diagnostics, and a reproducible saved session in one view.</p>
+        <form id="universal-workflow-form">
+          <div class="field-grid">
+            <label class="wide">
+              Pipeline report
+              <input id="universal-workflow-file" name="universal_workflow" type="file" accept=".json,application/json">
+            </label>
+          </div>
+          <div class="actions">
+            <button id="universal-workflow-load" type="submit">Load complete workflow</button>
+            <p id="universal-workflow-status" class="muted" role="status">Select a raw-source pipeline report…</p>
+          </div>
+        </form>
+        <form id="task134-execute-form">
+          <div class="field-grid">
+            <label>
+              Reproducible scenario
+              <select id="task134-scenario">
+                <option value="">Previously unseen heterogeneous sources</option>
+              </select>
+            </label>
+            <label>
+              Explanation mode
+              <select id="task134-explain">
+                <option value="true">Generate explanations</option>
+                <option value="false">Answer only</option>
+              </select>
+            </label>
+          </div>
+          <div class="actions">
+            <button id="task134-execute" type="submit">Execute complete workflow</button>
+          </div>
+        </form>
+        <div id="universal-workflow-result" aria-live="polite"></div>
+      </section>
+
+      <section id="system-benchmark" class="panel" aria-labelledby="system-benchmark-heading">
+        <h2 id="system-benchmark-heading">System benchmarking dashboard</h2>
+        <p>Inspect pipeline latency, memory, throughput, cache, and host diagnostics. Load a Task 112 report for all pipeline stages; the live run measures retrieval only, and labels unmeasured stages as unavailable.</p>
+        <form id="system-benchmark-form">
+          <div class="field-grid">
+            <label class="wide">
+              Pipeline benchmark report
+              <input id="system-benchmark-file" name="system_benchmark" type="file" accept=".json,application/json">
+            </label>
+          </div>
+          <div class="actions">
+            <button id="system-benchmark-load" type="submit">Load benchmark report</button>
+            <button id="system-benchmark-live" type="button">Run live retrieval benchmark</button>
+            <p id="system-benchmark-status" class="muted" role="status">Loading benchmark data…</p>
+          </div>
+        </form>
+        <div id="system-benchmark-result" aria-live="polite"></div>
       </section>
 
       <section class="panel" aria-labelledby="failure-heading">

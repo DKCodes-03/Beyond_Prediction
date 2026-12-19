@@ -65,6 +65,36 @@ def test_builds_directed_point_graph_and_retains_duplicate_evidence(tmp_path):
     )
 
 
+def test_builds_graph_from_raw_document_event_using_publication_anchor(tmp_path):
+    source = tmp_path / "release.txt"
+    source.write_text("NASA announced Moon Base projects.\n", encoding="utf-8")
+
+    result = build_graph_from_sources(
+        [
+            ExtractionSource(
+                source,
+                source_type="extracted_text",
+                anchor_date="2026-11-07",
+                original_source_id="example:release",
+            )
+        ],
+        catalog={},
+    )
+
+    assert result.failures == []
+    assert result.graph.fact_count == 2
+    assert {fact["relation_id"] for fact in result.graph.facts} == {
+        "announced",
+        "announced_by",
+    }
+    assert {fact["timestamp"] for fact in result.graph.facts} == {"2026-11-07"}
+    assert all(
+        record["provenance"]["excerpt"] == "NASA announced Moon Base projects."
+        for records in result.evidence_by_fact_id.values()
+        for record in records
+    )
+
+
 def test_rejects_ambiguous_entities_and_unresolved_point_dates(tmp_path):
     source = tmp_path / "events.json"
     valid_event = {"subject": "District", "relation": "met", "object": "Board"}

@@ -101,6 +101,7 @@ def test_inference_service_resolves_cutoff_and_retrieves_evidence(
     assert result["status"] == "success"
     assert result["answer"] == ["entity_c"]
     assert result["answer_status"] == "available"
+    assert result["query"]["model_variant"] == "baseline"
     assert result["explanation_status"] == "unavailable"
     assert result["cutoff_resolution"]["cutoff"] == "2014-01-02"
     assert result["diagnostics"]["retrieval_status"] == "ok"

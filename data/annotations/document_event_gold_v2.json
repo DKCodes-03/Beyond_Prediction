@@ -1,0 +1,1324 @@
+{
+  "schema_version": 2.1,
+  "benchmark_id": "document_event_gold_v2_1",
+  "partition": "development",
+  "annotation_status": "reviewed",
+  "scope": {
+    "description": "Upgraded v2 event gold benchmark with normalized status-free relation inventory, explicit event_span boundaries, separated mention/canonical_entity/coreference_link structures, standardized paragraph_id + region_type region descriptors, and exhaustive precision-ready annotation on a designated subset of regions.",
+    "offsets": "Zero-based, half-open Unicode code-point offsets into raw_text.",
+    "exhaustive_precision_regions": [
+      {
+        "document_id": "dev_gov_01",
+        "region_id": "reg_gov_01_p02",
+        "paragraph_id": "p02"
+      },
+      {
+        "document_id": "dev_nasa_05",
+        "region_id": "reg_nasa_05_p03",
+        "paragraph_id": "p03"
+      },
+      {
+        "document_id": "dev_nara_02_wilson",
+        "region_id": "reg_nara_02_wilson_p05",
+        "paragraph_id": "p05"
+      }
+    ],
+    "evaluation_rules": {
+      "exhaustive_regions": "Unannotated spans inside regions marked completeness='exhaustive' are true negatives and count as false positives if predicted.",
+      "selective_regions": "Regions marked completeness='selective_inventory_only' evaluate recall/diagnostics on the listed inventory only; unannotated events outside that scope are not penalized as false positives."
+    },
+    "guidelines": {
+      "canonical_entity_grounding": "Canonical entities should anchor directly to explicit document-grounded referents (e.g., 'image', 'update', 'American astronauts', 'U.S. Census Bureau') rather than invented abstract event/media labels ('ENT:MEDIA_...', 'ENT:EVENT_...'). Where a specific proper or artifact referent is explicit in text, use that surface-grounded entity.",
+      "nested_vs_duplicate_events": {
+        "nested_event": "Two events are nested when one event occurs inside or as a sub-goal/argument of a broader event or plan (e.g., n_e2 'provide an update' embeds n_e3 'return American astronauts' as the content of the planned update). Each nested event has its own distinct event_span, trigger, status, and temporal attachment, and links to its parent event via nesting_relation ('embedded_in_plan_or_update').",
+        "duplicate_event_mention": "Two annotations represent duplicate event mentions when they refer to the exact same underlying event instance without a distinct nested scope or new temporal/argument attachment. Duplicate mentions must be merged into a single event with multiple evidence_regions or mentions rather than creating separate events; distinct mentions across separate paragraphs/clauses with distinct attachments (such as n_e3 in p03 vs. n_e5 in p10) are kept as separate events with explicit nesting/cross-reference metadata."
+      },
+      "polarity_and_negation": "Use 'polarity': 'positive' for asserted/planned/completed occurrences, and 'polarity': 'negative' for negated assertions, absent/unfulfilled occurrences, or explicit non-events (e.g., absence of a release or non-occurrence). Include a 'polarity_cue' span when a negation or non-occurrence cue appears in the text."
+    }
+  },
+  "relation_inventory": {
+    "release": {
+      "subject": "releasing_agent",
+      "object": "released_material",
+      "description": "Publication or issuance of data, reports, or records; status (completed/planned) is stored in event.status."
+    },
+    "capture": {
+      "subject": "capturing_agent",
+      "object": "captured_material",
+      "description": "Acquisition or recording of imagery, data, or physical objects."
+    },
+    "provide_update": {
+      "subject": "providing_agent",
+      "object": "update_subject",
+      "description": "Delivery of a programmatic or operational briefing or status update."
+    },
+    "return": {
+      "subject": "organizing_agent",
+      "object": "returning_party",
+      "description": "Return of crew or hardware to a destination; replaces status-embedded 'planned_return'."
+    },
+    "send": {
+      "subject": "sending_agent_or_mission",
+      "object": "sent_party_or_payload",
+      "description": "Dispatch of crew, spacecraft, or payloads; replaces status-embedded 'planned_send'."
+    },
+    "vote_to_confirm": {
+      "subject": "voting_body",
+      "object": "nominee",
+      "description": "Formal legislative confirmation vote."
+    },
+    "nominate": {
+      "subject": "nominating_agent",
+      "object": "nominee",
+      "description": "Formal nomination of a candidate to an office."
+    },
+    "testify": {
+      "subject": "witness",
+      "object": "committee_or_body",
+      "description": "Formal testimony before a legislative committee or oversight body."
+    },
+    "retire": {
+      "subject": "retiring_person",
+      "object": "former_position",
+      "description": "Retirement from an office, position, or institution."
+    },
+    "serve_as": {
+      "subject": "person_serving",
+      "object": "role_or_title",
+      "description": "Tenure in an official, academic, or professional role."
+    },
+    "not_release": {
+      "subject": "agent_or_source",
+      "object": "material",
+      "description": "Explicitly stated non-release or absence of a release (used with polarity='negative')."
+    }
+  },
+  "documents": [
+    {
+      "document_id": "dev_gov_01",
+      "collection_id": "selr_tkg_eval_v1_dev",
+      "source_type": "extracted_text",
+      "source_host": "www.census.gov",
+      "raw_text_sha256": "fb9bd932a058b4cf3c0190cdfc82efecaeccf8df886a1e496c9b9dd1b70653db",
+      "publication_date": "2026-04-09",
+      "annotation_regions": [
+        {
+          "region_id": "reg_gov_01_p02",
+          "paragraph_id": "p02",
+          "region_type": "lead_announcement",
+          "start": 74,
+          "end": 254,
+          "completeness": "exhaustive",
+          "negative_evidence_policy": "closed_world_for_inventory"
+        },
+        {
+          "region_id": "reg_gov_01_p03",
+          "paragraph_id": "p03",
+          "region_type": "upcoming_schedule",
+          "start": 256,
+          "end": 690,
+          "completeness": "selective_inventory_only",
+          "negative_evidence_policy": "open_world"
+        },
+        {
+          "region_id": "reg_gov_01_p04",
+          "paragraph_id": "p04",
+          "region_type": "product_note",
+          "start": 692,
+          "end": 753,
+          "completeness": "selective_inventory_only",
+          "negative_evidence_policy": "open_world"
+        }
+      ],
+      "temporal_expressions": [
+        {
+          "id": "g_t1",
+          "start": 74,
+          "end": 87,
+          "surface": "APRIL 9, 2026",
+          "kind": "publication_date",
+          "value": "2026-04-09",
+          "precision": "day",
+          "basis": "explicit"
+        },
+        {
+          "id": "g_t2",
+          "start": 113,
+          "end": 118,
+          "surface": "today",
+          "kind": "relative",
+          "value": "2026-04-09",
+          "precision": "day",
+          "basis": "publication_date_anchor"
+        },
+        {
+          "id": "g_t3",
+          "start": 241,
+          "end": 253,
+          "surface": "July 1, 2025",
+          "kind": "reference_date",
+          "value": "2025-07-01",
+          "precision": "day",
+          "basis": "explicit"
+        },
+        {
+          "id": "g_t4",
+          "start": 256,
+          "end": 276,
+          "surface": "In the coming months",
+          "kind": "relative",
+          "value": null,
+          "precision": "unresolved",
+          "basis": "underspecified"
+        }
+      ],
+      "events": [
+        {
+          "id": "g_e1",
+          "relation": "release",
+          "status": "completed",
+          "polarity": "positive",
+          "trigger": {
+            "start": 119,
+            "end": 127,
+            "surface": "released"
+          },
+          "event_span": {
+            "start": 90,
+            "end": 254,
+            "surface": "The U.S. Census Bureau today released a downloadable file containing estimates of the nation’s resident population by single year of age and sex as of July 1, 2025."
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 90,
+                "end": 112,
+                "surface": "The U.S. Census Bureau"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ORG_US_CENSUS_BUREAU",
+                "canonical_name": "U.S. Census Bureau",
+                "entity_type": "organization"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "proper_name",
+                "antecedent": null,
+                "inferred": false
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 128,
+                "end": 147,
+                "surface": "a downloadable file"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ART_DOWNLOADABLE_FILE",
+                "canonical_name": "a downloadable file",
+                "entity_type": "artifact"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "nominal",
+                "antecedent": null,
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [
+            {
+              "expression_id": "g_t2",
+              "role": "event_time"
+            },
+            {
+              "expression_id": "g_t3",
+              "role": "data_reference_time"
+            }
+          ],
+          "evidence_regions": [
+            "reg_gov_01_p02"
+          ]
+        },
+        {
+          "id": "g_e2",
+          "relation": "release",
+          "status": "planned",
+          "polarity": "positive",
+          "trigger": {
+            "start": 302,
+            "end": 309,
+            "surface": "release"
+          },
+          "event_span": {
+            "start": 256,
+            "end": 417,
+            "surface": "In the coming months , the Census Bureau will release housing unit estimates for the nation, states, and counties, and population estimates for cities and towns."
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 283,
+                "end": 296,
+                "surface": "Census Bureau"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ORG_US_CENSUS_BUREAU",
+                "canonical_name": "U.S. Census Bureau",
+                "entity_type": "organization"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "proper_name",
+                "antecedent": null,
+                "inferred": false
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 310,
+                "end": 332,
+                "surface": "housing unit estimates"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ART_HOUSING_UNIT_ESTIMATES",
+                "canonical_name": "housing unit estimates",
+                "entity_type": "artifact"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "nominal",
+                "antecedent": null,
+                "inferred": false
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 375,
+                "end": 416,
+                "surface": "population estimates for cities and towns"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ART_CITY_TOWN_POP_ESTIMATES",
+                "canonical_name": "population estimates for cities and towns",
+                "entity_type": "artifact"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "nominal",
+                "antecedent": null,
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [
+            {
+              "expression_id": "g_t4",
+              "role": "event_time"
+            }
+          ],
+          "evidence_regions": [
+            "reg_gov_01_p03"
+          ]
+        },
+        {
+          "id": "g_e3",
+          "relation": "release",
+          "status": "planned",
+          "polarity": "positive",
+          "trigger": {
+            "start": 681,
+            "end": 689,
+            "surface": "released"
+          },
+          "event_span": {
+            "start": 593,
+            "end": 690,
+            "surface": "Puerto Rico Commonwealth and municipio population estimates by age and sex will also be released."
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 283,
+                "end": 296,
+                "surface": "Census Bureau"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ORG_US_CENSUS_BUREAU",
+                "canonical_name": "U.S. Census Bureau",
+                "entity_type": "organization"
+              },
+              "coreference_link": {
+                "is_coreferent": true,
+                "coreference_type": "zero_anaphora_passive",
+                "antecedent": {
+                  "start": 283,
+                  "end": 296,
+                  "surface": "Census Bureau"
+                },
+                "inferred": true
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 593,
+                "end": 667,
+                "surface": "Puerto Rico Commonwealth and municipio population estimates by age and sex"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ART_PR_AGE_SEX_ESTIMATES",
+                "canonical_name": "Puerto Rico Commonwealth and municipio population estimates by age and sex",
+                "entity_type": "artifact"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "nominal",
+                "antecedent": null,
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [],
+          "evidence_regions": [
+            "reg_gov_01_p03"
+          ]
+        },
+        {
+          "id": "g_e4",
+          "relation": "release",
+          "status": "non_existent",
+          "polarity": "negative",
+          "polarity_cue": {
+            "start": 692,
+            "end": 707,
+            "surface": "No news release"
+          },
+          "trigger": {
+            "start": 695,
+            "end": 707,
+            "surface": "news release"
+          },
+          "event_span": {
+            "start": 692,
+            "end": 737,
+            "surface": "No news release associated with this product."
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 94,
+                "end": 112,
+                "surface": "U.S. Census Bureau"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ORG_US_CENSUS_BUREAU",
+                "canonical_name": "U.S. Census Bureau",
+                "entity_type": "organization"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "proper_name",
+                "antecedent": null,
+                "inferred": true
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 724,
+                "end": 736,
+                "surface": "this product"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ART_THIS_PRODUCT",
+                "canonical_name": "this product",
+                "entity_type": "artifact"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "demonstrative_nominal",
+                "antecedent": null,
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [],
+          "evidence_regions": [
+            "reg_gov_01_p04"
+          ]
+        }
+      ]
+    },
+    {
+      "document_id": "dev_nasa_05",
+      "collection_id": "selr_tkg_eval_v1_dev",
+      "source_type": "extracted_text",
+      "source_host": "www.nasa.gov",
+      "raw_text_sha256": "2c8c04a64566cd0a10658c02fd611551eb3adb3108a6e16c4a2eecc09dc965ca",
+      "publication_date": "2026-10-14",
+      "annotation_regions": [
+        {
+          "region_id": "reg_nasa_05_p02",
+          "paragraph_id": "p02",
+          "region_type": "image_caption",
+          "start": 72,
+          "end": 358,
+          "completeness": "selective_inventory_only",
+          "negative_evidence_policy": "open_world"
+        },
+        {
+          "region_id": "reg_nasa_05_p03",
+          "paragraph_id": "p03",
+          "region_type": "lead_announcement",
+          "start": 360,
+          "end": 546,
+          "completeness": "exhaustive",
+          "negative_evidence_policy": "closed_world_for_inventory"
+        },
+        {
+          "region_id": "reg_nasa_05_p10",
+          "paragraph_id": "p10",
+          "region_type": "mission_details",
+          "start": 772,
+          "end": 1036,
+          "completeness": "selective_inventory_only",
+          "negative_evidence_policy": "open_world"
+        }
+      ],
+      "temporal_expressions": [
+        {
+          "id": "n_t1",
+          "start": 259,
+          "end": 272,
+          "surface": "April 6, 2026",
+          "kind": "explicit",
+          "value": "2026-04-06",
+          "precision": "day",
+          "basis": "explicit"
+        },
+        {
+          "id": "n_t2",
+          "start": 458,
+          "end": 465,
+          "surface": "by 2028",
+          "kind": "deadline",
+          "value": "2028",
+          "precision": "year",
+          "basis": "explicit"
+        },
+        {
+          "id": "n_t3",
+          "start": 481,
+          "end": 496,
+          "surface": "Friday, Oct. 23",
+          "kind": "explicit",
+          "value": "2026-10-23",
+          "precision": "day",
+          "basis": "publication_year_inference"
+        },
+        {
+          "id": "n_t4",
+          "start": 887,
+          "end": 896,
+          "surface": "next year",
+          "kind": "relative",
+          "value": "2027",
+          "precision": "year",
+          "basis": "publication_date_anchor"
+        },
+        {
+          "id": "n_t5",
+          "start": 1012,
+          "end": 1019,
+          "surface": "by 2028",
+          "kind": "deadline",
+          "value": "2028",
+          "precision": "year",
+          "basis": "explicit"
+        }
+      ],
+      "events": [
+        {
+          "id": "n_e1",
+          "relation": "capture",
+          "status": "completed",
+          "polarity": "positive",
+          "trigger": {
+            "start": 189,
+            "end": 197,
+            "surface": "captured"
+          },
+          "event_span": {
+            "start": 184,
+            "end": 273,
+            "surface": "they captured this image of a crescent Earth setting on the Moon’s limb on April 6, 2026."
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 184,
+                "end": 188,
+                "surface": "they"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:GRP_ARTEMIS_II_CREW_MEMBERS",
+                "canonical_name": "Artemis II crew members",
+                "entity_type": "group"
+              },
+              "coreference_link": {
+                "is_coreferent": true,
+                "coreference_type": "pronominal",
+                "antecedent": {
+                  "start": 79,
+                  "end": 102,
+                  "surface": "Artemis II crew members"
+                },
+                "inferred": false
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 198,
+                "end": 208,
+                "surface": "this image"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ART_IMAGE",
+                "canonical_name": "this image",
+                "entity_type": "artifact"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "demonstrative_nominal",
+                "antecedent": null,
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [
+            {
+              "expression_id": "n_t1",
+              "role": "event_time"
+            }
+          ],
+          "evidence_regions": [
+            "reg_nasa_05_p02"
+          ]
+        },
+        {
+          "id": "n_e2",
+          "relation": "provide_update",
+          "status": "planned",
+          "polarity": "positive",
+          "trigger": {
+            "start": 370,
+            "end": 377,
+            "surface": "provide"
+          },
+          "event_span": {
+            "start": 360,
+            "end": 546,
+            "surface": "NASA will provide an update on its plans to return American astronauts to the surface of the Moon by 2028 at 2 p.m. EDT, Friday, Oct. 23, at the agency’s Kennedy Space Center in Florida."
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 360,
+                "end": 364,
+                "surface": "NASA"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ORG_NASA",
+                "canonical_name": "NASA",
+                "entity_type": "organization"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "proper_name",
+                "antecedent": null,
+                "inferred": false
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 378,
+                "end": 387,
+                "surface": "an update"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ART_UPDATE",
+                "canonical_name": "an update",
+                "entity_type": "artifact"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "nominal",
+                "antecedent": null,
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [
+            {
+              "expression_id": "n_t3",
+              "role": "event_time"
+            }
+          ],
+          "evidence_regions": [
+            "reg_nasa_05_p03"
+          ]
+        },
+        {
+          "id": "n_e3",
+          "relation": "return",
+          "status": "planned",
+          "polarity": "positive",
+          "trigger": {
+            "start": 404,
+            "end": 410,
+            "surface": "return"
+          },
+          "event_span": {
+            "start": 404,
+            "end": 465,
+            "surface": "return American astronauts to the surface of the Moon by 2028"
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 391,
+                "end": 394,
+                "surface": "its"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ORG_NASA",
+                "canonical_name": "NASA",
+                "entity_type": "organization"
+              },
+              "coreference_link": {
+                "is_coreferent": true,
+                "coreference_type": "pronominal",
+                "antecedent": {
+                  "start": 360,
+                  "end": 364,
+                  "surface": "NASA"
+                },
+                "inferred": false
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 411,
+                "end": 430,
+                "surface": "American astronauts"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:GRP_AMERICAN_ASTRONAUTS",
+                "canonical_name": "American astronauts",
+                "entity_type": "group"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "nominal",
+                "antecedent": null,
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [
+            {
+              "expression_id": "n_t2",
+              "role": "deadline"
+            }
+          ],
+          "evidence_regions": [
+            "reg_nasa_05_p03"
+          ],
+          "nesting_metadata": {
+            "event_structure": "nested_event",
+            "parent_event_id": "n_e2",
+            "nesting_relation": "embedded_in_update_plans",
+            "distinct_from_duplicate_because": "Has its own distinct trigger ('return'), event_span, and 2028 deadline inside the planned update."
+          }
+        },
+        {
+          "id": "n_e4",
+          "relation": "send",
+          "status": "planned",
+          "polarity": "positive",
+          "trigger": {
+            "start": 847,
+            "end": 851,
+            "surface": "send"
+          },
+          "event_span": {
+            "start": 810,
+            "end": 954,
+            "surface": "NASA’s Artemis III mission that will send four astronauts to low Earth orbit next year to test critical systems needed for future lunar landings"
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 817,
+                "end": 836,
+                "surface": "Artemis III mission"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:MIS_ARTEMIS_III",
+                "canonical_name": "Artemis III mission",
+                "entity_type": "mission"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "proper_name",
+                "antecedent": null,
+                "inferred": false
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 852,
+                "end": 867,
+                "surface": "four astronauts"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:GRP_FOUR_ASTRONAUTS",
+                "canonical_name": "four astronauts",
+                "entity_type": "group"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "nominal",
+                "antecedent": null,
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [
+            {
+              "expression_id": "n_t4",
+              "role": "event_time"
+            }
+          ],
+          "evidence_regions": [
+            "reg_nasa_05_p10"
+          ]
+        },
+        {
+          "id": "n_e5",
+          "relation": "return",
+          "status": "planned",
+          "polarity": "positive",
+          "trigger": {
+            "start": 973,
+            "end": 979,
+            "surface": "return"
+          },
+          "event_span": {
+            "start": 964,
+            "end": 1019,
+            "surface": "plans to return American astronauts to the Moon by 2028"
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 810,
+                "end": 814,
+                "surface": "NASA"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ORG_NASA",
+                "canonical_name": "NASA",
+                "entity_type": "organization"
+              },
+              "coreference_link": {
+                "is_coreferent": true,
+                "coreference_type": "zero_anaphora",
+                "antecedent": {
+                  "start": 810,
+                  "end": 814,
+                  "surface": "NASA"
+                },
+                "inferred": true
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 980,
+                "end": 999,
+                "surface": "American astronauts"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:GRP_AMERICAN_ASTRONAUTS",
+                "canonical_name": "American astronauts",
+                "entity_type": "group"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "nominal",
+                "antecedent": null,
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [
+            {
+              "expression_id": "n_t5",
+              "role": "deadline"
+            }
+          ],
+          "evidence_regions": [
+            "reg_nasa_05_p10"
+          ],
+          "nesting_metadata": {
+            "event_structure": "nested_reiteration",
+            "parent_event_id": "n_e2",
+            "related_event_id": "n_e3",
+            "nesting_relation": "reiteration_in_mission_details",
+            "distinct_from_duplicate_because": "Occurs in a separate paragraph (p10) with its own event_span ('plans to return American astronauts to the Moon by 2028') and temporal expression (n_t5)."
+          }
+        }
+      ]
+    },
+    {
+      "document_id": "dev_nara_02_wilson",
+      "collection_id": "selr_tkg_eval_v1_dev",
+      "source_type": "extracted_text",
+      "source_host": "www.archives.gov",
+      "raw_text_sha256": "1d88472fba9dfb9d8a9a1d8b38ef1595486c19b8207f0a8bddb855884ba5594e",
+      "publication_date": "2026-08-21",
+      "annotation_regions": [
+        {
+          "region_id": "reg_nara_02_wilson_p05",
+          "paragraph_id": "p05",
+          "region_type": "confirmation_and_nomination",
+          "start": 221,
+          "end": 526,
+          "completeness": "exhaustive",
+          "negative_evidence_policy": "closed_world_for_inventory"
+        },
+        {
+          "region_id": "reg_nara_02_wilson_p07_retirement",
+          "paragraph_id": "p07",
+          "region_type": "retirement",
+          "start": 1069,
+          "end": 1280,
+          "completeness": "selective_inventory_only",
+          "negative_evidence_policy": "open_world"
+        },
+        {
+          "region_id": "reg_nara_02_wilson_p07_service",
+          "paragraph_id": "p07",
+          "region_type": "service",
+          "start": 1720,
+          "end": 1857,
+          "completeness": "selective_inventory_only",
+          "negative_evidence_policy": "open_world"
+        }
+      ],
+      "temporal_expressions": [
+        {
+          "id": "a_t1",
+          "start": 255,
+          "end": 269,
+          "surface": "August 7, 2026",
+          "kind": "explicit",
+          "value": "2026-08-07",
+          "precision": "day",
+          "basis": "explicit"
+        },
+        {
+          "id": "a_t2",
+          "start": 388,
+          "end": 401,
+          "surface": "March 2, 2026",
+          "kind": "explicit",
+          "value": "2026-03-02",
+          "precision": "day",
+          "basis": "explicit"
+        },
+        {
+          "id": "a_t3",
+          "start": 1072,
+          "end": 1076,
+          "surface": "2024",
+          "kind": "explicit",
+          "value": "2024",
+          "precision": "year",
+          "basis": "explicit"
+        },
+        {
+          "id": "a_t4",
+          "start": 1720,
+          "end": 1737,
+          "surface": "From 1984 to 1987",
+          "kind": "interval",
+          "value": {
+            "start": "1984",
+            "end": "1987"
+          },
+          "precision": "year",
+          "basis": "explicit"
+        }
+      ],
+      "events": [
+        {
+          "id": "a_e1",
+          "relation": "vote_to_confirm",
+          "status": "completed",
+          "polarity": "positive",
+          "trigger": {
+            "start": 246,
+            "end": 251,
+            "surface": "voted"
+          },
+          "event_span": {
+            "start": 221,
+            "end": 335,
+            "surface": "The United States Senate voted on August 7, 2026, to confirm Bradford P. Wilson as Archivist of the United States."
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 221,
+                "end": 245,
+                "surface": "The United States Senate"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ORG_US_SENATE",
+                "canonical_name": "United States Senate",
+                "entity_type": "organization"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "proper_name",
+                "antecedent": null,
+                "inferred": false
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 282,
+                "end": 300,
+                "surface": "Bradford P. Wilson"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:PER_BRADFORD_P_WILSON",
+                "canonical_name": "Bradford P. Wilson",
+                "entity_type": "person"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "proper_name",
+                "antecedent": null,
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [
+            {
+              "expression_id": "a_t1",
+              "role": "event_time"
+            }
+          ],
+          "evidence_regions": [
+            "reg_nara_02_wilson_p05"
+          ]
+        },
+        {
+          "id": "a_e2",
+          "relation": "nominate",
+          "status": "completed",
+          "polarity": "positive",
+          "trigger": {
+            "start": 347,
+            "end": 356,
+            "surface": "nominated"
+          },
+          "event_span": {
+            "start": 336,
+            "end": 401,
+            "surface": "Wilson was nominated by President Donald J.Trump on March 2, 2026"
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 360,
+                "end": 384,
+                "surface": "President Donald J.Trump"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:PER_DONALD_J_TRUMP",
+                "canonical_name": "Donald J. Trump",
+                "entity_type": "person"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "proper_name",
+                "antecedent": null,
+                "inferred": false
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 336,
+                "end": 342,
+                "surface": "Wilson"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:PER_BRADFORD_P_WILSON",
+                "canonical_name": "Bradford P. Wilson",
+                "entity_type": "person"
+              },
+              "coreference_link": {
+                "is_coreferent": true,
+                "coreference_type": "surname_coref",
+                "antecedent": {
+                  "start": 282,
+                  "end": 300,
+                  "surface": "Bradford P. Wilson"
+                },
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [
+            {
+              "expression_id": "a_t2",
+              "role": "event_time"
+            }
+          ],
+          "evidence_regions": [
+            "reg_nara_02_wilson_p05"
+          ]
+        },
+        {
+          "id": "a_e2b",
+          "relation": "testify",
+          "status": "completed",
+          "polarity": "positive",
+          "trigger": {
+            "start": 456,
+            "end": 465,
+            "surface": "testimony"
+          },
+          "event_span": {
+            "start": 452,
+            "end": 525,
+            "surface": "his testimony before the Senate Homeland and Government Affairs Committee"
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 452,
+                "end": 455,
+                "surface": "his"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:PER_BRADFORD_P_WILSON",
+                "canonical_name": "Bradford P. Wilson",
+                "entity_type": "person"
+              },
+              "coreference_link": {
+                "is_coreferent": true,
+                "coreference_type": "pronominal",
+                "antecedent": {
+                  "start": 282,
+                  "end": 300,
+                  "surface": "Bradford P. Wilson"
+                },
+                "inferred": false
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 477,
+                "end": 525,
+                "surface": "Senate Homeland and Government Affairs Committee"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ORG_SENATE_HSGAC",
+                "canonical_name": "Senate Homeland Security and Governmental Affairs Committee",
+                "entity_type": "organization"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "proper_name",
+                "antecedent": null,
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [],
+          "evidence_regions": [
+            "reg_nara_02_wilson_p05"
+          ]
+        },
+        {
+          "id": "a_e3",
+          "relation": "retire",
+          "status": "completed",
+          "polarity": "positive",
+          "trigger": {
+            "start": 1081,
+            "end": 1088,
+            "surface": "retired"
+          },
+          "event_span": {
+            "start": 1069,
+            "end": 1280,
+            "surface": "In 2024, he retired from his long-time position as Executive Director of the James Madison Program in American Ideals and Institutions, Lecturer in Politics, and Fellow of Forbes College at Princeton University."
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 1078,
+                "end": 1080,
+                "surface": "he"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:PER_BRADFORD_P_WILSON",
+                "canonical_name": "Bradford P. Wilson",
+                "entity_type": "person"
+              },
+              "coreference_link": {
+                "is_coreferent": true,
+                "coreference_type": "pronominal",
+                "antecedent": {
+                  "start": 282,
+                  "end": 300,
+                  "surface": "Bradford P. Wilson"
+                },
+                "inferred": false
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 1094,
+                "end": 1116,
+                "surface": "his long-time position"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ROLE_LONG_TIME_POSITION",
+                "canonical_name": "his long-time position",
+                "entity_type": "role"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "nominal",
+                "antecedent": null,
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [
+            {
+              "expression_id": "a_t3",
+              "role": "event_time"
+            }
+          ],
+          "evidence_regions": [
+            "reg_nara_02_wilson_p05",
+            "reg_nara_02_wilson_p07_retirement"
+          ]
+        },
+        {
+          "id": "a_e4",
+          "relation": "serve_as",
+          "status": "completed",
+          "polarity": "positive",
+          "trigger": {
+            "start": 1742,
+            "end": 1748,
+            "surface": "served"
+          },
+          "event_span": {
+            "start": 1720,
+            "end": 1857,
+            "surface": "From 1984 to 1987, he served as Research Associate to two Chief Justices of the United States, Warren E. Burger and William H. Rehnquist."
+          },
+          "participants": [
+            {
+              "role": "subject",
+              "mention": {
+                "start": 1739,
+                "end": 1741,
+                "surface": "he"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:PER_BRADFORD_P_WILSON",
+                "canonical_name": "Bradford P. Wilson",
+                "entity_type": "person"
+              },
+              "coreference_link": {
+                "is_coreferent": true,
+                "coreference_type": "pronominal",
+                "antecedent": {
+                  "start": 282,
+                  "end": 300,
+                  "surface": "Bradford P. Wilson"
+                },
+                "inferred": false
+              }
+            },
+            {
+              "role": "object",
+              "mention": {
+                "start": 1752,
+                "end": 1770,
+                "surface": "Research Associate"
+              },
+              "canonical_entity": {
+                "entity_id": "ENT:ROLE_RESEARCH_ASSOCIATE",
+                "canonical_name": "Research Associate",
+                "entity_type": "role"
+              },
+              "coreference_link": {
+                "is_coreferent": false,
+                "coreference_type": "nominal",
+                "antecedent": null,
+                "inferred": false
+              }
+            }
+          ],
+          "time_attachments": [
+            {
+              "expression_id": "a_t4",
+              "role": "event_time"
+            }
+          ],
+          "evidence_regions": [
+            "reg_nara_02_wilson_p05",
+            "reg_nara_02_wilson_p07_service"
+          ]
+        }
+      ]
+    }
+  ]
+}

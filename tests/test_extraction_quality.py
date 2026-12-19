@@ -21,22 +21,22 @@ def test_report_is_reproducible_and_includes_extraction_quality_metrics():
         _MANIFEST.read_bytes()
     ).hexdigest()
     assert "tests/fixtures/entity_extraction/bulletin.md" in report["input_sha256"]
-    assert report["metrics"]["entities"]["f1"] == 0.9375
-    assert report["metrics"]["relations"]["recall"] == pytest.approx(8 / 9)
-    assert report["metrics"]["timestamps"]["normalization_accuracy"] == pytest.approx(11 / 12)
-    assert report["metrics"]["entity_resolution"]["decision_accuracy"] == pytest.approx(6 / 7)
+    assert report["metrics"]["entities"]["f1"] == 1.0
+    assert report["metrics"]["relations"]["recall"] == 1.0
+    assert report["metrics"]["timestamps"]["normalization_accuracy"] == 1.0
+    assert report["metrics"]["entity_resolution"]["decision_accuracy"] == 1.0
 
     graph = report["graph_extraction"]
-    assert graph["accepted_extraction_records"] == 3
-    assert graph["unique_graph_facts"] == 2
+    assert graph["accepted_extraction_records"] == 4
+    assert graph["unique_graph_facts"] == 3
     assert graph["duplicate_extraction_records"] == 1
-    assert graph["duplicate_rate"] == pytest.approx(1 / 3)
-    assert graph["confidence_distribution"]["unscored_records"] == 3
-    assert graph["confidence_distribution"]["mean_score"] is None
+    assert graph["duplicate_rate"] == pytest.approx(0.25)
+    assert graph["confidence_distribution"]["scored_records"] == 4
+    assert graph["confidence_distribution"]["unscored_records"] == 0
+    assert graph["confidence_distribution"]["mean_score"] == 1.0
     assert graph["failure_counts"] == {
         "event:unsupported_event_record": 1,
         "event:unsupported_relation": 1,
-        "timestamp:missing_timestamp": 1,
     }
 
 
